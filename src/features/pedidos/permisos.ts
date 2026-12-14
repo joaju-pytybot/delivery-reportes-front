@@ -15,7 +15,10 @@ export function accionesDisponibles(pedido: Pedido, usuario: Usuario) {
   return {
     // Un pedido asignado sigue siendo editable hasta que el delivery lo toma.
     editar: iniciado && esDuenio,
-    cancelar: iniciado && esDuenio,
+    // El delivery cancela solo los suyos: asignados a él o que ya tomó (p. ej. el cliente no atiende).
+    cancelar:
+      (iniciado && esDuenio) ||
+      (rol === 'REPARTIDOR' && esMio && (iniciado || pedido.estado === 'TOMADO')),
     tomar: iniciado && rol === 'REPARTIDOR' && (!pedido.repartidorId || esMio),
     entregar: pedido.estado === 'TOMADO' && (rol === 'ADMIN' || (rol === 'REPARTIDOR' && esMio)),
     asignar: rol === 'ADMIN' && (pedido.estado === 'INICIADO' || pedido.estado === 'TOMADO'),

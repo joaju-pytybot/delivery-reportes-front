@@ -74,7 +74,7 @@ vendedores y deliverys desde `/registro`.
 | Rol | Rutas | Puede |
 |---|---|---|
 | Vendedor | `/pedidos`, `/pedidos/nuevo`, `/pedidos/:id`, `/productos`, `/reportes` | Crear, ver, editar y cancelar sus pedidos (mientras estén INICIADOS, aunque estén asignados); marcar "el cliente ya me pagó"; catálogo con precio y costo; reporte mensual |
-| Delivery | `/entregas` (Disponibles / Pendientes / Entregados), `/reportes` | Ver primero los pedidos asignados a él, tomar disponibles, marcarlos como entregados, subir la foto de la boleta de la transportadora |
+| Delivery | `/entregas` (Disponibles / Pendientes / Entregados), `/reportes` | Ver primero los pedidos asignados a él, tomar disponibles, marcarlos como entregados, cancelar los suyos (asignados o tomados), subir la foto de la boleta de la transportadora |
 | Admin | `/admin/pedidos`, `/admin/deliverys`, `/admin/zonas`, `/admin/productos`, `/admin/usuarios`, `/reportes` | Todos los pedidos (crear a nombre de un vendedor, asignar o liberar el delivery), carga por delivery y zona, zonas con delivery por defecto, catálogos, usuarios y reportes |
 
 Ciclo del pedido: **Iniciado** (recibe su número `#N`) → *Asignado* (opcional: por el admin o

@@ -39,9 +39,13 @@ const copy: Record<Transicion, { titulo: (pedido: Pedido) => string; descripcion
   },
   cancelar: {
     titulo: (pedido) => `¿Cancelar el pedido ${codigoPedido(pedido)}?`,
-    descripcion: () => 'El pedido dejará de estar disponible para los deliverys. Esta acción no se puede deshacer.',
+    descripcion: (pedido) =>
+      pedido.estado === 'TOMADO'
+        ? 'El pedido no se va a entregar. Si ya retiraste el paquete, coordiná con el vendedor para devolverlo. Esta acción no se puede deshacer.'
+        : 'El pedido dejará de estar disponible para los deliverys. Esta acción no se puede deshacer.',
     confirmar: 'Cancelar pedido',
     exito: (pedido) => `Pedido ${codigoPedido(pedido)} cancelado.`,
+    conflicto: 'El pedido ya no se puede cancelar: cambió de estado o fue reasignado.',
     tone: 'danger',
   },
 }

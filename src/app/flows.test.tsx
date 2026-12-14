@@ -292,6 +292,28 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     expect(body).toEqual({ pagoDirectoVendedor: false })
   })
 
+  it('el delivery cancela un pedido que tomó (el cliente no atiende)', async () => {
+    const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id, numero: 72 })
+    let cancelado = false
+    server.use(
+      http.get(`${API}/pedidos`, () => HttpResponse.json(paginated(cancelado ? [] : [tomado]))),
+      http.post(`${API}/pedidos/:id/cancelar`, () => {
+        cancelado = true
+        return HttpResponse.json({ ...tomado, estado: 'CANCELADO', canceladoAt: '2026-11-15T23:00:00.000Z' })
+      }),
+    )
+    const { user } = renderApp('/entregas?tab=pendientes', { usuario: delivery })
+
+    await user.click(await screen.findByRole('button', { name: 'Cancelar pedido' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('¿Cancelar el pedido #72?')).toBeInTheDocument()
+    expect(within(dialog).getByText(/coordiná con el vendedor para devolverlo/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar pedido' }))
+
+    expect(await screen.findByText('Pedido #72 cancelado.')).toBeInTheDocument()
+    expect(cancelado).toBe(true)
+  })
+
   it('el detalle de un pedido entregado muestra cómo se cobró, al vendedor y al delivery', async () => {
     const entregado = makePedido({ estado: 'ENTREGADO', repartidorId: delivery._id, pagoDirectoVendedor: true, montoTotal: 0, entregadoAt: '2026-11-15T23:15:00.000Z' })
     server.use(http.get(`${API}/pedidos/:id`, () => HttpResponse.json(entregado)))

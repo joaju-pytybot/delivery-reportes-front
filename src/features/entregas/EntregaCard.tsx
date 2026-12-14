@@ -8,6 +8,7 @@ import { metodoCobro, metodosCobro } from '@/features/pedidos/cobro'
 import { EstadoBadge } from '@/features/pedidos/components/EstadoBadge'
 import { SubirBoletaButton, VerBoletaButton } from '@/features/pedidos/components/Boleta'
 import { NoCobrar, TelLink, UbicacionLink } from '@/features/pedidos/components/PedidoDetalle'
+import type { Transicion } from '@/features/pedidos/api'
 import type { Pedido } from '@/features/pedidos/types'
 import type { Usuario } from '@/features/usuarios/types'
 import { formatFechaHora, formatGs } from '@/lib/format'
@@ -15,7 +16,7 @@ import { formatFechaHora, formatGs } from '@/lib/format'
 interface Props {
   pedido: Pedido
   usuario: Usuario
-  onAccion: (accion: 'tomar' | 'entregar') => void
+  onAccion: (accion: Transicion) => void
   cargando?: boolean
 }
 
@@ -106,6 +107,11 @@ export function EntregaCard({ pedido, usuario, onAccion, cargando }: Props) {
         {puede.entregar && (
           <Button block size="lg" variant="accent" loading={cargando} onClick={() => onAccion('entregar')}>
             <Icon name="check" /> Marcar como entregado
+          </Button>
+        )}
+        {puede.cancelar && (
+          <Button block variant="danger" disabled={cargando} onClick={() => onAccion('cancelar')}>
+            Cancelar pedido
           </Button>
         )}
         {puede.subirBoleta && (

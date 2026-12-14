@@ -4,7 +4,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import { PageLoader } from '@/components/ui/Spinner'
 import { Tabs } from '@/components/ui/Tabs'
 import { useUsuario } from '@/features/auth/useAuth'
-import { usePedidos } from '@/features/pedidos/api'
+import { usePedidos, type Transicion } from '@/features/pedidos/api'
 import { useAccionPedido } from '@/features/pedidos/useAccionPedido'
 import type { Estado, Pedido } from '@/features/pedidos/types'
 import type { Usuario } from '@/features/usuarios/types'
@@ -127,7 +127,7 @@ function ListaEntregas({
 }: {
   pedidos: Pedido[]
   usuario: Usuario
-  pedir: (pedido: Pedido, accion: 'tomar' | 'entregar') => void
+  pedir: (pedido: Pedido, accion: Transicion) => void
   enCurso?: string
 }) {
   return (
