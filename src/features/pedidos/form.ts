@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { toISODate } from '@/lib/format'
+import { cobroToPayload, errorTransferencia, metodoCobro, transferido, type MetodoCobro } from './cobro'
 import type { CreatePedidoPayload, Pedido, Producto, Ubicacion, UpdatePedidoPayload } from './types'
 import { normalizarEntrega, UBICACION_RETIRO } from './ubicacion'
 
@@ -59,9 +60,15 @@ export const pedidoFormSchema = z.object({
     .min(1, 'Agregá al menos un producto')
     .max(100, 'Máximo 100 productos'),
   observaciones: z.string().trim().max(2000, 'Máximo 2000 caracteres'),
-  pagoDirectoVendedor: z.boolean(),
+  /** Cómo paga el cliente (CU-11); en un pago mixto, cuánto le transfiere al vendedor (NaN = vacío). */
+  metodoCobro: z.enum(['CONTRAENTREGA', 'TRANSFERENCIA_VENDEDOR', 'MIXTO']),
+  montoTransferencia: z.custom<number>((value) => typeof value === 'number', 'Monto inválido'),
   vendedorId: z.string(),
   repartidorId: z.string(),
+}).superRefine((values, ctx) => {
+  if (values.metodoCobro !== 'MIXTO') return
+  const error = errorTransferencia(values.montoTransferencia, calcularMontos(values.productos, 0).totalVenta)
+  if (error) ctx.addIssue({ code: 'custom', path: ['montoTransferencia'], message: error })
 })
 
 export type PedidoFormValues = z.infer<typeof pedidoFormSchema>
@@ -82,7 +89,8 @@ export function pedidoFormDefaults(): PedidoFormValues {
     ubicacionEntrega: { direccion: '' },
     productos: [productoVacio()],
     observaciones: '',
-    pagoDirectoVendedor: false,
+    metodoCobro: 'CONTRAENTREGA',
+    montoTransferencia: Number.NaN,
     vendedorId: '',
     repartidorId: '',
   }
@@ -103,7 +111,8 @@ export function pedidoToForm(pedido: Pedido): PedidoFormValues {
       costoUnitario: costoUnitario ?? Number.NaN,
     })),
     observaciones: pedido.observaciones ?? '',
-    pagoDirectoVendedor: pedido.pagoDirectoVendedor ?? false,
+    metodoCobro: metodoCobro(pedido),
+    montoTransferencia: metodoCobro(pedido) === 'MIXTO' ? (pedido.montoTransferencia ?? Number.NaN) : Number.NaN,
     // El dueño y la asignación no se editan desde el formulario.
     vendedorId: '',
     repartidorId: '',
@@ -143,7 +152,7 @@ export function toCreatePayload(values: PedidoFormValues): CreatePedidoPayload {
     ubicacionEntrega: entregaToPayload(values.ubicacionEntrega),
     productos: productosToPayload(values.productos),
     ...(observaciones ? { observaciones } : {}),
-    ...(values.pagoDirectoVendedor ? { pagoDirectoVendedor: true } : {}),
+    ...(values.metodoCobro !== 'CONTRAENTREGA' ? cobroToPayload(values.metodoCobro, values.montoTransferencia) : {}),
     ...(values.vendedorId ? { vendedorId: values.vendedorId } : {}),
     ...(values.repartidorId ? { repartidorId: values.repartidorId } : {}),
   }
@@ -161,7 +170,9 @@ export function toUpdatePayload(values: PedidoFormValues, original: PedidoFormVa
   if (changed('ubicacionEntrega')) payload.ubicacionEntrega = entregaToPayload(values.ubicacionEntrega)
   if (changed('productos')) payload.productos = productosToPayload(values.productos)
   if (values.observaciones.trim() !== original.observaciones.trim()) payload.observaciones = values.observaciones.trim()
-  if (values.pagoDirectoVendedor !== original.pagoDirectoVendedor) payload.pagoDirectoVendedor = values.pagoDirectoVendedor
+  const cobroCambio =
+    values.metodoCobro !== original.metodoCobro || (values.metodoCobro === 'MIXTO' && values.montoTransferencia !== original.montoTransferencia)
+  if (cobroCambio) Object.assign(payload, cobroToPayload(values.metodoCobro, values.montoTransferencia))
   return payload
 }
 
@@ -169,32 +180,38 @@ const numero = (value: unknown) => (Number.isFinite(value) ? Number(value) : 0)
 
 /**
  * Importes que mostrará el servidor; en el front son solo una vista previa (espejo de
- * calculateAmounts/calculateCost del backend). El precio ya incluye el envío: el delivery
- * cobra la venta y al vendedor se le rinde la venta − delivery. Con pago directo al vendedor
- * el delivery no cobra nada y el vendedor le debe el servicio: a rendir = −delivery.
+ * calculateAmounts/calculateCost del backend). El precio ya incluye el envío. Lo que el cliente
+ * le transfiere al vendedor no lo cobra el delivery: cobra el resto, y al vendedor se le rinde lo
+ * cobrado − delivery. Si le transfirió todo, el delivery no cobra y a rendir = −delivery.
  */
-export function calcularMontos(productos: Array<Partial<Producto>>, costoDelivery: number, pagoDirectoVendedor = false) {
+export function calcularMontos(productos: Array<Partial<Producto>>, costoDelivery: number, metodo: MetodoCobro = 'CONTRAENTREGA', transferencia = Number.NaN) {
   const totalVenta = productos.reduce((total, item) => total + numero(item.cantidad) * numero(item.precioUnitario), 0)
   const conCosto = productos.filter((item) => Number.isFinite(item.costoUnitario))
   const totalCosto = conCosto.length ? conCosto.reduce((total, item) => total + numero(item.cantidad) * numero(item.costoUnitario), 0) : null
+  // Mientras se escribe, el monto del pago mixto se acota al total para no mostrar importes imposibles.
+  const montoTransferencia =
+    metodo === 'TRANSFERENCIA_VENDEDOR' ? totalVenta : metodo === 'MIXTO' ? Math.min(Math.max(numero(transferencia), 0), totalVenta) : 0
+  const montoTotal = totalVenta - montoTransferencia
   return {
     totalVenta,
     costoDelivery,
-    montoTotal: pagoDirectoVendedor ? 0 : totalVenta,
-    montoARendir: pagoDirectoVendedor ? -costoDelivery : totalVenta - costoDelivery,
+    montoTransferencia,
+    montoTotal,
+    montoARendir: montoTotal - costoDelivery,
+    pagoDirectoVendedor: metodo === 'TRANSFERENCIA_VENDEDOR',
     totalCosto,
   }
 }
 
 /**
- * Ganancia del vendedor, solo si hay costos cargados: lo que le queda (a rendir, o la venta si el
- * cliente le pagó directo) menos el costo de compra. Como el precio incluye el envío, descuenta el
+ * Ganancia del vendedor, solo si hay costos cargados: lo que le queda (lo que el cliente le
+ * transfirió + a rendir) menos el costo de compra. Como el precio incluye el envío, descuenta el
  * delivery. Espejo de sellerProfit del backend.
  */
 export function ganancia(
-  montos: { totalVenta: number; montoARendir: number; pagoDirectoVendedor?: boolean },
+  montos: { totalVenta: number; montoARendir: number; pagoDirectoVendedor?: boolean; montoTransferencia?: number },
   totalCosto: number | null | undefined,
 ) {
   if (totalCosto === null || totalCosto === undefined) return null
-  return (montos.pagoDirectoVendedor ? montos.totalVenta : 0) + montos.montoARendir - totalCosto
+  return transferido(montos) + montos.montoARendir - totalCosto
 }

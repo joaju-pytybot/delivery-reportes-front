@@ -28,7 +28,15 @@ export function PedidoFiltrosBar({ filtros, onChange, onLimpiar, activos, vended
         <NumeroFiltro key={filtros.numero ?? 'vacio'} valor={filtros.numero} onChange={(numero) => onChange({ numero })} />
         <Field label="Estado" className="lg:w-44">
           {(a11y) => (
-            <Select {...a11y} value={filtros.estado ?? ''} onChange={(event) => onChange({ estado: (event.target.value || undefined) as Estado | undefined })}>
+            <Select
+              {...a11y}
+              value={filtros.estado ?? ''}
+              onChange={(event) => {
+                const estado = (event.target.value || undefined) as Estado | undefined
+                // La rendición solo aplica a entregados: otro estado la quita.
+                onChange(estado && estado !== 'ENTREGADO' ? { estado, rendido: undefined } : { estado })
+              }}
+            >
               <option value="">Todos</option>
               {ESTADOS.map((estado) => (
                 <option key={estado} value={estado}>
@@ -94,12 +102,30 @@ export function PedidoFiltrosBar({ filtros, onChange, onLimpiar, activos, vended
             )}
           </Field>
         )}
+        {repartidores && (
+          <Field label="Rendición" className="lg:w-48">
+            {(a11y) => (
+              <Select
+                {...a11y}
+                value={filtros.rendido === undefined ? '' : String(filtros.rendido)}
+                onChange={(event) => {
+                  const value = event.target.value
+                  onChange(value ? { rendido: value === 'true', estado: 'ENTREGADO', activos: undefined } : { rendido: undefined })
+                }}
+              >
+                <option value="">Todos</option>
+                <option value="false">Sin rendir</option>
+                <option value="true">Rendidos</option>
+              </Select>
+            )}
+          </Field>
+        )}
         {zonas && (
           <Checkbox
             label="Solo en curso"
             className="col-span-2 md:col-span-1 lg:pb-0"
             checked={Boolean(filtros.activos)}
-            onChange={(event) => onChange({ activos: event.target.checked || undefined })}
+            onChange={(event) => onChange(event.target.checked ? { activos: true, rendido: undefined } : { activos: undefined })}
           />
         )}
         {activos && (

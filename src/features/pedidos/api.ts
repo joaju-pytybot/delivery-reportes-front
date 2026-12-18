@@ -6,10 +6,8 @@ import type { CreatePedidoPayload, Pedido, PedidoFiltros, UpdatePedidoPayload } 
 
 export type Transicion = 'tomar' | 'entregar' | 'cancelar'
 
-/** Único body aceptado por una transición: el método de cobro al entregar (CU-08). */
-export interface TransicionBody {
-  pagoDirectoVendedor: boolean
-}
+/** Único body aceptado por una transición: cómo se cobró al entregar (CU-08), pago directo o monto transferido. */
+export type TransicionBody = { pagoDirectoVendedor: boolean } | { montoTransferencia: number }
 
 /** Traduce los filtros de UI (días calendario) al contrato de la API (ISO con offset, [desde, hasta)). */
 export function toListQuery({ desde, hasta, ...rest }: PedidoFiltros) {
@@ -26,10 +24,11 @@ export const pedidosApi = {
   create: (payload: CreatePedidoPayload) => apiFetch<Pedido>('/pedidos', { method: 'POST', body: payload }),
   update: (id: string, payload: UpdatePedidoPayload) => apiFetch<Pedido>(`/pedidos/${id}`, { method: 'PATCH', body: payload }),
   // Tomar y cancelar no llevan body (el backend rechaza campos desconocidos).
-  // Entregar manda cómo se cobró (CU-08): `pagoDirectoVendedor` true = transferencia al vendedor, false = contraentrega.
+  // Entregar manda cómo se cobró (CU-08): todo al vendedor, todo contraentrega o el monto transferido (mixto).
   transicion: (id: string, accion: Transicion, body?: TransicionBody) => apiFetch<Pedido>(`/pedidos/${id}/${accion}`, { method: 'POST', body }),
   /** CU-12: asignar, cambiar o liberar (`null`) el delivery. Solo ADMIN. */
   resumenDeliverys: () => apiFetch<ResumenDeliverys>('/pedidos/resumen-deliverys'),
+  rendicion: (body: RendicionBody) => apiFetch<{ actualizados: number }>('/pedidos/rendicion', { method: 'POST', body }),
   asignar: (id: string, repartidorId: string | null) => apiFetch<Pedido>(`/pedidos/${id}/asignar`, { method: 'POST', body: { repartidorId } }),
 }
 
@@ -51,12 +50,20 @@ export interface CargaDelivery {
   asignados: number
   tomados: number
   zonas: CargaZona[]
+  /** CU-18: entregados cuyo cobro (montoTotal) el delivery todavía no rindió, de cualquier fecha. No viene en APIs anteriores. */
+  pendienteRendir?: { pedidos: number; monto: number }
 }
 
 export interface ResumenDeliverys {
   datos: CargaDelivery[]
-  sinAsignar: Omit<CargaDelivery, 'repartidorId' | 'nombre' | 'contacto' | 'activo'>
+  sinAsignar: Omit<CargaDelivery, 'repartidorId' | 'nombre' | 'contacto' | 'activo' | 'pendienteRendir'>
 }
+
+/**
+ * CU-18 (solo ADMIN): marcar como rendidos (o desmarcar) pedidos entregados, elegidos por id o
+ * todos los pendientes de un delivery. `fecha` (YYYY-MM-DD) es el día de la rendición; sin ella, hoy.
+ */
+export type RendicionBody = ({ ids: string[] } | { repartidorId: string }) & { rendido: boolean; fecha?: string }
 
 export const pedidoKeys = {
   lists: ['pedidos'] as const,
@@ -112,6 +119,15 @@ export function useAsignarPedido() {
       void queryClient.invalidateQueries({ queryKey: pedidoKeys.lists })
       void queryClient.invalidateQueries({ queryKey: pedidoKeys.detail(id) })
     },
+  })
+}
+
+/** CU-18. Cambia muchos pedidos a la vez: refresca listados, resumen de deliverys y detalles abiertos. */
+export function useRendicion() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: pedidosApi.rendicion,
+    onSettled: () => Promise.all([queryClient.invalidateQueries({ queryKey: pedidoKeys.lists }), queryClient.invalidateQueries({ queryKey: ['pedido'] })]),
   })
 }
 

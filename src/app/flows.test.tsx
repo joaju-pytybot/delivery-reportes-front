@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { makePedido, makeToken, makeUsuario, makeZona, paginated } from '@/test/fixtures'
 import { renderApp } from '@/test/renderApp'
 import { API, server } from '@/test/server'
+import type { Pedido } from '@/features/pedidos/types'
 
 describe('autenticación y rutas por rol', () => {
   it('sin sesión, una ruta privada lleva al login', async () => {
@@ -293,6 +294,37 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     expect(body).toEqual({ pagoDirectoVendedor: false })
   })
 
+  it('pago mixto: viene marcado con el monto cargado y el delivery puede corregirlo', async () => {
+    // Venta 350.000: el vendedor cargó 100.000 por transferencia; en la realidad fueron 150.000.
+    const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id, totalVenta: 350000, montoTransferencia: 100000, montoTotal: 250000 })
+    let body: unknown
+    server.use(
+      http.get(`${API}/pedidos`, () => HttpResponse.json(paginated([tomado]))),
+      http.post(`${API}/pedidos/:id/entregar`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ ...tomado, estado: 'ENTREGADO', montoTransferencia: 150000, montoTotal: 200000 })
+      }),
+    )
+    const { user } = renderApp('/entregas?tab=pendientes', { usuario: delivery })
+
+    await user.click(await screen.findByRole('button', { name: /Marcar como entregado/ }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('radio', { name: /Pago mixto/ })).toBeChecked()
+    const monto = within(dialog).getByLabelText('Transferido al vendedor')
+    expect(monto).toHaveValue('100.000')
+    await user.clear(monto)
+    await user.type(monto, '400000')
+    expect(within(dialog).getByText('No puede superar el total de la venta')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Sí, fue entregado' })).toBeDisabled()
+    await user.clear(monto)
+    await user.type(monto, '150000')
+    expect(within(dialog).getByText('Cobré en efectivo: 200.000 Gs')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Sí, fue entregado' }))
+
+    expect(await screen.findByText(/marcado como entregado/)).toBeInTheDocument()
+    expect(body).toEqual({ montoTransferencia: 150000 })
+  })
+
   it('el delivery cancela un pedido que tomó (el cliente no atiende)', async () => {
     const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id, numero: 72 })
     let cancelado = false
@@ -388,6 +420,7 @@ describe('pantalla Deliverys (CU-14)', () => {
               asignados: 3,
               tomados: 4,
               zonas: [{ zonaId: '6737b000c2b4e8a1d4f00010', zonaNombre: 'Asunción', total: 4, asignados: 1, tomados: 3 }],
+              pendienteRendir: { pedidos: 3, monto: 410000 },
             },
           ],
           sinAsignar: { total: 2, asignados: 2, tomados: 0, zonas: [] },
@@ -407,6 +440,89 @@ describe('pantalla Deliverys (CU-14)', () => {
       `/admin/pedidos?activos=true&repartidorId=${delivery._id}&zonaId=6737b000c2b4e8a1d4f00010`,
     )
     expect(screen.getByRole('link', { name: 'Ver 2 pedidos sin asignar' })).toHaveAttribute('href', '/admin/pedidos?activos=true&sinAsignar=true')
+    expect(screen.getByRole('link', { name: 'Ver los 3 pedidos sin rendir de Carlos Gómez' })).toHaveAttribute(
+      'href',
+      `/admin/pedidos?estado=ENTREGADO&rendido=false&repartidorId=${delivery._id}`,
+    )
+  })
+
+  it('"Rindió todo" marca como rendidos todos los pendientes del delivery (CU-18)', async () => {
+    const delivery = makeUsuario('REPARTIDOR')
+    let body: unknown
+    const carga = (pedidos: number, monto: number) => ({
+      repartidorId: delivery._id, nombre: 'Carlos Gómez', activo: true, total: 0, asignados: 0, tomados: 0, zonas: [], pendienteRendir: { pedidos, monto },
+    })
+    server.use(
+      http.get(`${API}/pedidos/resumen-deliverys`, () =>
+        HttpResponse.json({ datos: [body ? carga(0, 0) : carga(3, 410000)], sinAsignar: { total: 0, asignados: 0, tomados: 0, zonas: [] } }),
+      ),
+      http.post(`${API}/pedidos/rendicion`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ actualizados: 3 })
+      }),
+    )
+    const { user } = renderApp('/admin/deliverys', { usuario: makeUsuario('ADMIN') })
+
+    expect(await screen.findByText('410.000 Gs')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Rindió todo/ }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/sus 3 pedidos entregados sin rendir \(410\.000 Gs\)/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Sí, rindió todo' }))
+
+    expect(await screen.findByText('3 pedidos marcados como rendido.')).toBeInTheDocument()
+    expect(body).toEqual({ repartidorId: delivery._id, rendido: true })
+    expect(await screen.findByText('Rindió todo lo que cobró.')).toBeInTheDocument()
+  })
+})
+
+describe('rendición de los deliverys (CU-18)', () => {
+  it('el admin selecciona entregados y los marca como rendidos con la fecha elegida', async () => {
+    const delivery = makeUsuario('REPARTIDOR')
+    const entregado = (id: string, numero: number, montoTotal: number, extra: Partial<Pedido> = {}) =>
+      makePedido({ _id: id, numero, estado: 'ENTREGADO', repartidorId: delivery._id, entregadoAt: '2026-12-10T15:00:00.000Z', montoTotal, ...extra })
+    const pedidos = [
+      entregado('6737c000c2b4e8a1d4f00401', 81, 120000),
+      entregado('6737c000c2b4e8a1d4f00402', 82, 80000),
+      entregado('6737c000c2b4e8a1d4f00403', 83, 50000, { rendidoAt: '2026-12-12T03:00:00.000Z' }),
+      makePedido({ _id: '6737c000c2b4e8a1d4f00404', numero: 84, estado: 'TOMADO', repartidorId: delivery._id }),
+    ]
+    let query: URLSearchParams | undefined
+    let body: unknown
+    server.use(
+      http.get(`${API}/pedidos`, ({ request }) => {
+        query = new URL(request.url).searchParams
+        return HttpResponse.json(paginated(pedidos))
+      }),
+      http.get(`${API}/usuarios`, () => HttpResponse.json(paginated([delivery]))),
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([]))),
+      http.post(`${API}/pedidos/rendicion`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ actualizados: 2 })
+      }),
+    )
+    const { user } = renderApp(`/admin/pedidos?estado=ENTREGADO&rendido=false&repartidorId=${delivery._id}`, { usuario: makeUsuario('ADMIN') })
+
+    expect(await screen.findAllByText('#81')).not.toHaveLength(0)
+    expect(screen.getAllByText('Rendido 12/12/2026')).not.toHaveLength(0)
+    expect(query?.get('rendido')).toBe('false')
+    expect(screen.getByLabelText('Rendición')).toHaveValue('false')
+    // El pedido en curso no se puede seleccionar.
+    expect(screen.queryByRole('checkbox', { name: /pedido #84/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('checkbox', { name: 'Seleccionar todos los entregados de la página' }))
+    const barra = screen.getByRole('region', { name: 'Rendición de los pedidos seleccionados' })
+    expect(within(barra).getByText('3 pedidos seleccionados')).toBeInTheDocument()
+    expect(within(barra).getByText('Cobrado por el delivery: 250.000 Gs')).toBeInTheDocument()
+    // Uno ya estaba rendido: se puede desmarcar aparte.
+    expect(within(barra).getByRole('button', { name: 'Desmarcar (1)' })).toBeInTheDocument()
+
+    const fecha = within(barra).getByLabelText('Fecha de rendición')
+    await user.clear(fecha)
+    await user.type(fecha, '2026-12-15')
+    await user.click(within(barra).getByRole('button', { name: 'Marcar como rendidos (2)' }))
+
+    expect(await screen.findByText('2 pedidos marcados como rendido.')).toBeInTheDocument()
+    expect(body).toEqual({ ids: ['6737c000c2b4e8a1d4f00401', '6737c000c2b4e8a1d4f00402'], rendido: true, fecha: '2026-12-15' })
+    expect(screen.queryByRole('region', { name: 'Rendición de los pedidos seleccionados' })).not.toBeInTheDocument()
   })
 })
 
@@ -452,15 +568,21 @@ describe('catálogo de productos (CU-15)', () => {
     expect(within(resumen).getByText(/^[−-]\s?23\.000 Gs$/)).toBeInTheDocument()
 
     await user.type(screen.getByLabelText(/Entrega: dirección o link/), 'Av. Principal 123, Luque')
-    await user.click(screen.getByLabelText(/El cliente ya le pagó al vendedor/))
+    await user.click(screen.getByRole('radio', { name: /Transferencia al vendedor/ }))
     expect(within(resumen).getByText('-38.000 Gs')).toBeInTheDocument()
+    // Pago mixto: 20.000 por transferencia al vendedor, el delivery cobra 25.000 y a rendir queda 25.000 − 38.000.
+    await user.click(screen.getByRole('radio', { name: /Pago mixto/ }))
+    await user.type(screen.getByLabelText('Transferido al vendedor'), '20000')
+    expect(screen.getByText('El delivery cobra en efectivo: 25.000 Gs')).toBeInTheDocument()
+    expect(within(resumen).getByText(/^[−-]\s?13\.000 Gs$/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Crear pedido' }))
 
     expect(await screen.findByText(/Pedido #62 creado/)).toBeInTheDocument()
     expect(body).toMatchObject({
       productos: [{ nombre: 'Remera', cantidad: 1, precioUnitario: 45000, productoId: remera._id, costoUnitario: 30000 }],
-      pagoDirectoVendedor: true,
+      montoTransferencia: 20000,
     })
+    expect(body).not.toHaveProperty('pagoDirectoVendedor')
     expect(body).not.toHaveProperty('vendedorId')
   })
 })

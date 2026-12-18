@@ -94,9 +94,14 @@ export function EntregaCard({ pedido, usuario, onAccion, cargando }: Props) {
         ) : pedido.pagoDirectoVendedor ? (
           <NoCobrar />
         ) : (
-          <div className="flex items-baseline justify-between">
-            <span className="text-sm text-gris">Cobrar al cliente</span>
-            <span className="tabular text-xl font-extrabold text-azul-900">{formatGs(pedido.montoTotal)}</span>
+          <div>
+            <div className="flex items-baseline justify-between">
+              <span className="text-sm text-gris">Cobrar al cliente</span>
+              <span className="tabular text-xl font-extrabold text-azul-900">{formatGs(pedido.montoTotal)}</span>
+            </div>
+            {(pedido.montoTransferencia ?? 0) > 0 && (
+              <p className="text-right text-xs text-gris">Pago mixto: ya transfirió {formatGs(pedido.montoTransferencia ?? 0)} al vendedor</p>
+            )}
           </div>
         )}
         {puede.tomar && (

@@ -8,7 +8,8 @@ import { usePedidos } from '@/features/pedidos/api'
 import { AsignarDeliveryDialog } from '@/features/pedidos/components/AsignarDeliveryDialog'
 import { PedidoFiltrosBar } from '@/features/pedidos/components/PedidoFiltrosBar'
 import type { Pedido } from '@/features/pedidos/types'
-import { PedidosLista } from '@/features/pedidos/components/PedidosLista'
+import { PedidosLista, type Seleccion } from '@/features/pedidos/components/PedidosLista'
+import { RendicionBar } from '@/features/pedidos/components/RendicionBar'
 import { useFiltrosURL } from '@/features/pedidos/useFiltrosURL'
 import { useUsuariosPorRol } from '@/features/usuarios/api'
 import { useZonas } from '@/features/zonas/api'
@@ -22,6 +23,27 @@ export function AdminPedidosPage() {
   const vendedores = useUsuariosPorRol('VENDEDOR')
   const repartidores = useUsuariosPorRol('REPARTIDOR')
   const [asignando, setAsignando] = useState<Pedido | null>(null)
+  // CU-18: entregados elegidos para marcar la rendición; se conservan al cambiar de página o filtro.
+  const [seleccionados, setSeleccionados] = useState<ReadonlyMap<string, Pedido>>(new Map())
+  const seleccion: Seleccion = {
+    ids: new Set(seleccionados.keys()),
+    onToggle: (pedido) =>
+      setSeleccionados((previos) => {
+        const next = new Map(previos)
+        if (next.has(pedido._id)) next.delete(pedido._id)
+        else next.set(pedido._id, pedido)
+        return next
+      }),
+    onToggleTodos: (pedidos, marcar) =>
+      setSeleccionados((previos) => {
+        const next = new Map(previos)
+        for (const pedido of pedidos) {
+          if (marcar) next.set(pedido._id, pedido)
+          else next.delete(pedido._id)
+        }
+        return next
+      }),
+  }
   // Todas las zonas (también las inactivas, que pueden tener pedidos en curso).
   const zonas = useZonas({ limite: 100 })
 
@@ -60,10 +82,12 @@ export function AdminPedidosPage() {
             mostrarVendedor
             nombreRepartidor={(id) => repartidores.porId.get(id)?.nombre}
             onAsignar={setAsignando}
+            seleccion={seleccion}
           />
           <Pagination pagina={query.data.pagina} limite={query.data.limite} total={query.data.total} onChange={(pagina) => setFiltros({ pagina })} />
         </>
       )}
+      {seleccionados.size > 0 && <RendicionBar seleccionados={[...seleccionados.values()]} onLimpiar={() => setSeleccionados(new Map())} />}
       {asignando && <AsignarDeliveryDialog pedido={asignando} repartidores={repartidores.data ?? []} onClose={() => setAsignando(null)} />}
     </>
   )

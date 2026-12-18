@@ -3,7 +3,7 @@ import { CardSection, DataList } from '@/components/ui/Card'
 import { Icon } from '@/components/ui/Icon'
 import { formatFecha, formatFechaHora, formatGs } from '@/lib/format'
 import { telefonoParaLlamar, whatsappUrl } from '@/lib/telefono'
-import { metodoCobro, metodosCobro } from '../cobro'
+import { metodoCobro, metodosCobro, transferido } from '../cobro'
 import { ganancia } from '../form'
 import type { Pedido, Ubicacion } from '../types'
 import { enlaceMapa, textoUbicacion } from '../ubicacion'
@@ -117,6 +117,9 @@ export function PedidoDetalle({ pedido, acciones, extra }: { pedido: Pedido; acc
           <dl className="tabular space-y-2.5 text-sm">
             <Fila label="Total de la venta" valor={formatGs(pedido.totalVenta)} />
             <Fila label="Delivery" valor={formatGs(pedido.costoDelivery)} />
+            {!pedido.pagoDirectoVendedor && (pedido.montoTransferencia ?? 0) > 0 && (
+              <Fila label="Transferido al vendedor" valor={formatGs(pedido.montoTransferencia ?? 0)} />
+            )}
             <div className="flex justify-between gap-3 border-t border-linea pt-2.5">
               <dt className="font-semibold">El delivery cobra</dt>
               <dd className="font-extrabold text-azul-900">{formatGs(pedido.montoTotal)}</dd>
@@ -152,6 +155,9 @@ export function PedidoDetalle({ pedido, acciones, extra }: { pedido: Pedido; acc
               <>
                 <Hito label="Tomado" valor={formatFechaHora(pedido.tomadoAt)} hecho={Boolean(pedido.tomadoAt)} />
                 <Hito label="Entregado" valor={formatFechaHora(pedido.entregadoAt)} hecho={Boolean(pedido.entregadoAt)} />
+                {pedido.estado === 'ENTREGADO' && pedido.repartidorId && (
+                  <Hito label="Rendido por el delivery" valor={pedido.rendidoAt ? formatFecha(pedido.rendidoAt) : 'Pendiente'} hecho={Boolean(pedido.rendidoAt)} />
+                )}
               </>
             )}
           </ol>
@@ -173,14 +179,17 @@ export function NoCobrar({ className = '' }: { className?: string }) {
 
 /** Cómo se cobró un pedido entregado, según lo que indicó el delivery al entregarlo (CU-08). */
 export function CobroEntregado({ pedido }: { pedido: Pedido }) {
-  const metodo = metodosCobro[metodoCobro(pedido)]
+  const clave = metodoCobro(pedido)
+  const metodo = metodosCobro[clave]
+  const detalle =
+    clave === 'MIXTO' ? `${formatGs(transferido(pedido))} por transferencia al vendedor y ${formatGs(pedido.montoTotal)} en efectivo.` : metodo.detalle
   return (
     <div className="rounded-lg bg-celeste-50 px-3 py-2">
       <div className="flex justify-between gap-3">
         <dt className="font-semibold text-azul-900">Cobro</dt>
         <dd className="text-right">
           <span className="block font-extrabold text-azul-900">{metodo.label}</span>
-          <span className="block text-xs text-gris">{metodo.detalle}</span>
+          <span className="block text-xs text-gris">{detalle}</span>
         </dd>
       </div>
     </div>
