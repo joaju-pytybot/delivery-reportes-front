@@ -86,7 +86,7 @@ export function EntregasPage() {
         <EmptyState title={config.vacio} description={config.detalle} />
       ) : (
         <div className="space-y-3">
-          <ul className="grid gap-4 md:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {query.data.datos.map((pedido) => (
               <li key={pedido._id}>
                 <EntregaCard

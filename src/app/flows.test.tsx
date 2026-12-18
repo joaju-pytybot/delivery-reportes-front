@@ -195,6 +195,8 @@ describe('delivery toma un pedido (CU-07)', () => {
     await user.click(screen.getByRole('tab', { name: 'Cancelados' }))
     const card = (await screen.findByText('P.A NETWORKS')).closest('li')!
     expect(within(card).getByText('Cancelado')).toBeInTheDocument()
+    expect(within(card).getByText(/no se cobra/)).toBeInTheDocument()
+    expect(within(card).queryByText('Cobrar al cliente')).not.toBeInTheDocument()
     expect(within(card).queryByRole('button')).not.toBeInTheDocument()
     expect(estados).toEqual(['INICIADO', 'CANCELADO'])
   })

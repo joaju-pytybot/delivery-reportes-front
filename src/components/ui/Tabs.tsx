@@ -31,7 +31,7 @@ export function Tabs<T extends string>({ value, onChange, items, label }: TabsPr
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(item.value)}
             className={cn(
-              'min-h-11 min-w-0 flex-1 rounded-xl px-1.5 text-sm font-semibold transition-colors sm:px-3',
+              'min-h-11 min-w-0 flex-1 rounded-xl px-1 text-[13px] font-semibold transition-colors sm:px-3 sm:text-sm',
               selected ? 'bg-naranja text-white shadow-sm' : 'text-gris hover:bg-celeste-50 hover:text-azul',
             )}
           >
