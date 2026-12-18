@@ -186,7 +186,15 @@ export function calcularMontos(productos: Array<Partial<Producto>>, costoDeliver
   }
 }
 
-/** Ganancia del vendedor (venta − costo), solo si hay costos cargados. */
-export function ganancia(totalVenta: number, totalCosto: number | null | undefined) {
-  return totalCosto === null || totalCosto === undefined ? null : totalVenta - totalCosto
+/**
+ * Ganancia del vendedor, solo si hay costos cargados: lo que le queda (a rendir, o la venta si el
+ * cliente le pagó directo) menos el costo de compra. Como el precio incluye el envío, descuenta el
+ * delivery. Espejo de sellerProfit del backend.
+ */
+export function ganancia(
+  montos: { totalVenta: number; montoARendir: number; pagoDirectoVendedor?: boolean },
+  totalCosto: number | null | undefined,
+) {
+  if (totalCosto === null || totalCosto === undefined) return null
+  return (montos.pagoDirectoVendedor ? montos.totalVenta : 0) + montos.montoARendir - totalCosto
 }

@@ -448,7 +448,8 @@ describe('catálogo de productos (CU-15)', () => {
     expect(screen.getByText('Del catálogo')).toBeInTheDocument()
     const resumen = screen.getByText('Resumen').closest('div')!.parentElement!
     expect(within(resumen).getByText('Ganancia')).toBeInTheDocument()
-    expect(within(resumen).getByText('15.000 Gs')).toBeInTheDocument()
+    // Venta 45.000 − delivery 38.000 − costo 30.000: el envío se descuenta de la ganancia.
+    expect(within(resumen).getByText(/^[−-]\s?23\.000 Gs$/)).toBeInTheDocument()
 
     await user.type(screen.getByLabelText(/Entrega: dirección o link/), 'Av. Principal 123, Luque')
     await user.click(screen.getByLabelText(/El cliente ya le pagó al vendedor/))

@@ -162,8 +162,17 @@ describe('calcularMontos', () => {
   it('suma el costo de los productos que lo tienen y calcula la ganancia (CU-15)', () => {
     const montos = calcularMontos([fila('Remera', 2, 45000, { costoUnitario: 30000 }), fila('Gorra', 1, 29000)], 38000)
     expect(montos.totalCosto).toBe(60000)
-    expect(ganancia(montos.totalVenta, montos.totalCosto)).toBe(59000)
-    expect(ganancia(119000, null)).toBeNull()
+    // Venta 119.000 − delivery 38.000 − costo 60.000.
+    expect(ganancia(montos, montos.totalCosto)).toBe(21000)
+    expect(ganancia(montos, null)).toBeNull()
+  })
+
+  it('la ganancia descuenta el envío, haya cobrado el delivery o el vendedor', () => {
+    // Ejemplo del cliente: 125.000 a Asunción (delivery 25.000), costo 60.000 → le quedan 40.000.
+    const porDelivery = calcularMontos([fila('Combo', 1, 125000, { costoUnitario: 60000 })], 25000)
+    expect(ganancia(porDelivery, porDelivery.totalCosto)).toBe(40000)
+    const directo = calcularMontos([fila('Combo', 1, 125000, { costoUnitario: 60000 })], 25000, true)
+    expect(ganancia({ ...directo, pagoDirectoVendedor: true }, directo.totalCosto)).toBe(40000)
   })
 
   it('ignora filas incompletas mientras se escribe', () => {

@@ -299,7 +299,7 @@ function ProductosSection({
     >
       <p className="mb-3 text-xs text-gris">
         <strong className="font-semibold text-tinta">Precio de venta:</strong> lo que paga el cliente por unidad, con el envío incluido: el delivery se descuenta al rendir.{' '}
-        <strong className="font-semibold text-tinta">Costo:</strong> lo que te cuesta a vos por unidad; es opcional, solo sirve para calcular la ganancia y el delivery no lo ve.
+        <strong className="font-semibold text-tinta">Costo:</strong> lo que te cuesta a vos por unidad; es opcional, solo sirve para calcular la ganancia (venta − delivery − costo) y el delivery no lo ve.
       </p>
       <ul className="space-y-3">
         {fields.map((field, index) => {
@@ -430,7 +430,7 @@ function ResumenMontos({ control, opciones, zonaActual }: { control: Control<Ped
   // Si la zona no cambió, el pedido conserva su tarifa histórica.
   const zona = zonaActual && zonaId === zonaActual.id ? zonaActual : opciones.find((opcion) => opcion.id === zonaId)
   const montos = calcularMontos(productos ?? [], zona?.costoDelivery ?? 0, pagoDirecto)
-  const gananciaVendedor = ganancia(montos.totalVenta, montos.totalCosto)
+  const gananciaVendedor = ganancia({ ...montos, pagoDirectoVendedor: pagoDirecto }, montos.totalCosto)
 
   return (
     <Card className="overflow-hidden">

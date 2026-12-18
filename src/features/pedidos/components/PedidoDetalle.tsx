@@ -133,7 +133,7 @@ export function PedidoDetalle({ pedido, acciones, extra }: { pedido: Pedido; acc
                 <Fila label="Costo de los productos" valor={formatGs(pedido.totalCosto)} />
                 <div className="flex justify-between gap-3">
                   <dt className="font-semibold text-exito">Ganancia</dt>
-                  <dd className="font-extrabold text-exito">{formatGs(ganancia(pedido.totalVenta, pedido.totalCosto) ?? 0)}</dd>
+                  <dd className="font-extrabold text-exito">{formatGs(ganancia(pedido, pedido.totalCosto) ?? 0)}</dd>
                 </div>
               </>
             )}
