@@ -1,11 +1,16 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
+import { Button } from '@/components/ui/Button'
 import { Badge, Card, EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
 import { cn } from '@/components/ui/cn'
 import { Icon } from '@/components/ui/Icon'
+import { ConfirmDialog } from '@/components/ui/Dialog'
 import { PageLoader } from '@/components/ui/Spinner'
-import { useResumenDeliverys, type CargaZona } from '@/features/pedidos/api'
+import { useToast } from '@/components/ui/useToast'
+import { useRendicion, useResumenDeliverys, type CargaDelivery, type CargaZona } from '@/features/pedidos/api'
 import { TelLink } from '@/features/pedidos/components/PedidoDetalle'
 import { getErrorMessage } from '@/lib/api/client'
+import { formatGs } from '@/lib/format'
 
 /** Listado de pedidos en curso con los filtros del resumen ya aplicados. */
 function enlace(filtros: { repartidorId?: string; zonaId?: string; sinAsignar?: boolean }) {
@@ -18,15 +23,19 @@ function enlace(filtros: { repartidorId?: string; zonaId?: string; sinAsignar?: 
 
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
 
+/** CU-18: entregados del delivery que todavía no rindió. */
+const enlacePendientes = (repartidorId: string) => `/admin/pedidos?${new URLSearchParams({ estado: 'ENTREGADO', rendido: 'false', repartidorId })}`
+
 /** CU-14: carga de trabajo de cada delivery por zona, de más a menos pedidos en curso. */
 export function DeliverysPage() {
   const query = useResumenDeliverys()
+  const [rindiendo, setRindiendo] = useState<CargaDelivery | null>(null)
 
   return (
     <>
       <PageHeader
         title="Deliverys"
-        description='Pedidos en curso de cada delivery (asignados sin retirar + tomados). Tocá un número para ver el listado.'
+        description='Pedidos en curso de cada delivery (asignados sin retirar + tomados) y lo que le falta rendir. Tocá un número para ver el listado.'
       />
       {query.isPending ? (
         <PageLoader />
@@ -82,6 +91,7 @@ export function DeliverysPage() {
                       {plural(delivery.asignados, 'asignado sin retirar', 'asignados sin retirar')} · {plural(delivery.tomados, 'tomado', 'tomados')}
                     </p>
                     <ChipsZonas zonas={delivery.zonas} filtros={{ repartidorId: delivery.repartidorId }} />
+                    <PendienteRendir delivery={delivery} onRendirTodo={() => setRindiendo(delivery)} />
                   </Card>
                 </li>
               ))}
@@ -89,7 +99,55 @@ export function DeliverysPage() {
           )}
         </div>
       )}
+      {rindiendo && <RendirTodoDialog delivery={rindiendo} onClose={() => setRindiendo(null)} />}
     </>
+  )
+}
+
+function PendienteRendir({ delivery, onRendirTodo }: { delivery: CargaDelivery; onRendirTodo: () => void }) {
+  if (!delivery.pendienteRendir) return null
+  const { pedidos, monto } = delivery.pendienteRendir
+  if (pedidos === 0) {
+    return <p className="mt-auto rounded-xl bg-exito-50 px-3 py-2 text-sm font-semibold text-exito">Rindió todo lo que cobró.</p>
+  }
+  return (
+    <div className="mt-auto flex flex-wrap items-center justify-between gap-2 rounded-xl bg-naranja-50 px-3 py-2">
+      <Link to={enlacePendientes(delivery.repartidorId)} className="min-w-0 rounded-lg hover:underline" aria-label={`Ver ${pedidos === 1 ? 'el pedido' : `los ${pedidos} pedidos`} sin rendir de ${delivery.nombre}`}>
+        <span className="block text-xs font-semibold text-naranja-700">Pendiente de rendir</span>
+        <span className="tabular block font-extrabold text-tinta">
+          {formatGs(monto)} <span className="text-sm font-semibold text-gris">· {plural(pedidos, 'pedido', 'pedidos')}</span>
+        </span>
+      </Link>
+      <Button size="sm" variant="secondary" onClick={onRendirTodo}>
+        Rindió todo<span className="sr-only"> ({delivery.nombre})</span>
+      </Button>
+    </div>
+  )
+}
+
+function RendirTodoDialog({ delivery, onClose }: { delivery: CargaDelivery; onClose: () => void }) {
+  const toast = useToast()
+  const rendicion = useRendicion()
+  const { pedidos, monto } = delivery.pendienteRendir ?? { pedidos: 0, monto: 0 }
+  return (
+    <ConfirmDialog
+      open
+      title={`¿${delivery.nombre} rindió todo?`}
+      description={`Se marcan como rendidos hoy sus ${plural(pedidos, 'pedido entregado', 'pedidos entregados')} sin rendir (${formatGs(monto)}). Si fue un error, se pueden desmarcar desde Pedidos.`}
+      confirmLabel="Sí, rindió todo"
+      loading={rendicion.isPending}
+      onClose={() => !rendicion.isPending && onClose()}
+      onConfirm={() =>
+        rendicion.mutate(
+          { repartidorId: delivery.repartidorId, rendido: true },
+          {
+            onSuccess: ({ actualizados }) => toast.success(`${plural(actualizados, 'pedido marcado', 'pedidos marcados')} como rendido.`),
+            onError: (error) => toast.error(getErrorMessage(error)),
+            onSettled: onClose,
+          },
+        )
+      }
+    />
   )
 }
 

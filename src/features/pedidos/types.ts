@@ -119,6 +119,8 @@ export interface PedidoFiltros {
   hasta?: string
   vendedorId?: string
   repartidorId?: string
+  /** Solo ADMIN (CU-18): entregados ya rendidos (true) o pendientes de rendir (false). */
+  rendido?: boolean
   pagina?: number
   limite?: number
 }

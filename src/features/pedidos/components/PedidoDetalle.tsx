@@ -155,6 +155,9 @@ export function PedidoDetalle({ pedido, acciones, extra }: { pedido: Pedido; acc
               <>
                 <Hito label="Tomado" valor={formatFechaHora(pedido.tomadoAt)} hecho={Boolean(pedido.tomadoAt)} />
                 <Hito label="Entregado" valor={formatFechaHora(pedido.entregadoAt)} hecho={Boolean(pedido.entregadoAt)} />
+                {pedido.estado === 'ENTREGADO' && pedido.repartidorId && (
+                  <Hito label="Rendido por el delivery" valor={pedido.rendidoAt ? formatFecha(pedido.rendidoAt) : 'Pendiente'} hecho={Boolean(pedido.rendidoAt)} />
+                )}
               </>
             )}
           </ol>
