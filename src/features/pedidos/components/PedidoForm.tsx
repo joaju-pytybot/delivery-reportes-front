@@ -13,7 +13,7 @@ import {
 } from 'react-hook-form'
 import { Button } from '@/components/ui/Button'
 import { Card, CardSection } from '@/components/ui/Card'
-import { Checkbox, Field, FormError, Input, Select, Textarea } from '@/components/ui/Field'
+import { Field, FormError, Input, Select, Textarea } from '@/components/ui/Field'
 import { Icon } from '@/components/ui/Icon'
 import { MoneyInput } from '@/components/ui/MoneyInput'
 import { PageLoader } from '@/components/ui/Spinner'
@@ -25,6 +25,7 @@ import { applyApiErrors } from '@/lib/api/errors'
 import { formatGs } from '@/lib/format'
 import { CAMPOS_PEDIDO, calcularMontos, ganancia, pedidoFormSchema, productoVacio, type PedidoFormValues } from '../form'
 import { enlaceMapa, normalizarEntrega, UBICACION_RETIRO } from '../ubicacion'
+import { MetodoCobroSelector } from './MetodoCobroSelector'
 import { ProductoCombobox } from './ProductoCombobox'
 
 /** Zona histórica del pedido en edición (puede estar inactiva y conserva su tarifa). */
@@ -169,8 +170,7 @@ export function PedidoForm({ defaultValues, zonaActual, submitLabel, onSubmit, o
         </CardSection>
 
         <CardSection title="Cobro">
-          <Checkbox label="El cliente ya le pagó al vendedor (por ejemplo, por transferencia)" {...register('pagoDirectoVendedor')} />
-          <p className="mt-1 text-xs text-gris">El delivery no le cobra nada al cliente y en el reporte se descuenta el costo del delivery.</p>
+          <CobroField control={control} errorMonto={errors.montoTransferencia?.message} />
         </CardSection>
 
         <CardSection title="Observaciones">
@@ -425,12 +425,41 @@ function EntregaField({
   )
 }
 
+/** Cómo paga el cliente (CU-11): contraentrega, todo al vendedor o mixto con el monto transferido. */
+function CobroField({ control, errorMonto }: { control: Control<PedidoFormValues>; errorMonto?: string }) {
+  const productos = useWatch({ control, name: 'productos' })
+  const { totalVenta } = calcularMontos(productos ?? [], 0)
+  return (
+    <Controller
+      control={control}
+      name="metodoCobro"
+      render={({ field: metodo }) => (
+        <Controller
+          control={control}
+          name="montoTransferencia"
+          render={({ field: monto }) => (
+            <MetodoCobroSelector
+              contexto="carga"
+              totalVenta={totalVenta}
+              value={metodo.value}
+              onChange={metodo.onChange}
+              transferencia={monto.value}
+              onTransferenciaChange={monto.onChange}
+              errorMonto={errorMonto}
+            />
+          )}
+        />
+      )}
+    />
+  )
+}
+
 function ResumenMontos({ control, opciones, zonaActual }: { control: Control<PedidoFormValues>; opciones: ZonaActual[]; zonaActual?: ZonaActual }) {
-  const [productos, zonaId, pagoDirecto] = useWatch({ control, name: ['productos', 'zonaId', 'pagoDirectoVendedor'] })
+  const [productos, zonaId, metodo, transferencia] = useWatch({ control, name: ['productos', 'zonaId', 'metodoCobro', 'montoTransferencia'] })
   // Si la zona no cambió, el pedido conserva su tarifa histórica.
   const zona = zonaActual && zonaId === zonaActual.id ? zonaActual : opciones.find((opcion) => opcion.id === zonaId)
-  const montos = calcularMontos(productos ?? [], zona?.costoDelivery ?? 0, pagoDirecto)
-  const gananciaVendedor = ganancia({ ...montos, pagoDirectoVendedor: pagoDirecto }, montos.totalCosto)
+  const montos = calcularMontos(productos ?? [], zona?.costoDelivery ?? 0, metodo, transferencia)
+  const gananciaVendedor = ganancia(montos, montos.totalCosto)
 
   return (
     <Card className="overflow-hidden">
@@ -444,11 +473,17 @@ function ResumenMontos({ control, opciones, zonaActual }: { control: Control<Ped
           <dt className="text-gris">Delivery{zona ? ` (${zona.nombre})` : ''}</dt>
           <dd className="font-semibold">{zona ? formatGs(montos.costoDelivery) : '—'}</dd>
         </div>
+        {montos.montoTransferencia > 0 && (
+          <div className="flex justify-between gap-3">
+            <dt className="text-gris">Transferido al vendedor</dt>
+            <dd className="font-semibold">{formatGs(montos.montoTransferencia)}</dd>
+          </div>
+        )}
         <div className="flex justify-between gap-3 border-t border-linea pt-2.5">
           <dt className="font-semibold">El delivery cobra</dt>
           <dd className="font-extrabold text-azul-900">{formatGs(montos.montoTotal)}</dd>
         </div>
-        {pagoDirecto && <p className="text-xs text-gris">El cliente ya le pagó al vendedor: el delivery no cobra nada.</p>}
+        {montos.pagoDirectoVendedor && <p className="text-xs text-gris">El cliente ya le pagó al vendedor: el delivery no cobra nada.</p>}
         <div className="rounded-lg bg-cafe-50 px-3 py-2">
           <div className="flex justify-between gap-3">
             <dt className="font-semibold text-cafe">A rendir</dt>

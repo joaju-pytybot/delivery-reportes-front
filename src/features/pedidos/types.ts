@@ -65,13 +65,18 @@ export interface Pedido {
   montoARendir: number
   /** Σ cantidad × costoUnitario; null sin costos cargados. No viene para el delivery. */
   totalCosto?: number | null
-  /** El cliente le pagó al vendedor (CU-11): el delivery no cobra. */
+  /** El cliente le pagó todo al vendedor (CU-11): el delivery no cobra. */
   pagoDirectoVendedor?: boolean
+  /** Pago mixto: lo que el cliente le transfirió al vendedor; el delivery cobra el resto (montoTotal). */
+  montoTransferencia?: number
   estado: Estado
   observaciones: string
   tomadoAt: string | null
   entregadoAt: string | null
   canceladoAt: string | null
+  /** Cuándo el delivery rindió lo que cobró (CU-18); null mientras está pendiente. */
+  rendidoAt?: string | null
+  rendidoPor?: string | null
   /** null (o ausente en pedidos viejos) mientras no se subió. */
   boleta?: Boleta | null
   createdAt: string
@@ -89,7 +94,9 @@ export interface CreatePedidoPayload {
   ubicacionEntrega: Ubicacion
   productos: Producto[]
   observaciones?: string
+  /** Todo por transferencia al vendedor, o `montoTransferencia` en un pago mixto: nunca los dos. */
   pagoDirectoVendedor?: boolean
+  montoTransferencia?: number
   /** Solo ADMIN (CU-10): el pedido queda a nombre de ese vendedor. */
   vendedorId?: string
   /** Solo ADMIN (CU-12): sin esto se usa el delivery por defecto de la zona. */

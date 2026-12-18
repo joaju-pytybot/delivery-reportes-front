@@ -57,7 +57,21 @@ describe('toCreatePayload', () => {
   })
 
   it('marca el pago directo al vendedor solo si se eligió (CU-11)', () => {
-    expect(toCreatePayload(valoresValidos({ pagoDirectoVendedor: true }))).toMatchObject({ pagoDirectoVendedor: true })
+    expect(toCreatePayload(valoresValidos({ metodoCobro: 'TRANSFERENCIA_VENDEDOR' }))).toMatchObject({ pagoDirectoVendedor: true })
+    const contraentrega = toCreatePayload(valoresValidos())
+    expect(contraentrega).not.toHaveProperty('pagoDirectoVendedor')
+    expect(contraentrega).not.toHaveProperty('montoTransferencia')
+  })
+
+  it('en un pago mixto envía solo el monto transferido y valida que no supere la venta', () => {
+    const mixto = valoresValidos({ metodoCobro: 'MIXTO', montoTransferencia: 50000 })
+    const payload = toCreatePayload(mixto)
+    expect(payload).toMatchObject({ montoTransferencia: 50000 })
+    expect(payload).not.toHaveProperty('pagoDirectoVendedor')
+    expect(pedidoFormSchema.safeParse(mixto).success).toBe(true)
+    const errores = (valores: PedidoFormValues) => pedidoFormSchema.safeParse(valores).error?.issues.map((issue) => issue.message)
+    expect(errores(valoresValidos({ metodoCobro: 'MIXTO', montoTransferencia: Number.NaN }))).toContain('Ingresá cuánto transfirió al vendedor')
+    expect(errores(valoresValidos({ metodoCobro: 'MIXTO', montoTransferencia: 10_000_000 }))).toContain('No puede superar el total de la venta')
   })
 
   it('envía el vínculo al catálogo y el costo solo si están cargados (CU-15)', () => {
@@ -100,8 +114,16 @@ describe('toUpdatePayload', () => {
 
   it('envía el cambio del pago directo, pero nunca el vendedor ni el delivery', () => {
     const original = pedidoToForm(makePedido())
-    const editado = { ...original, pagoDirectoVendedor: true, vendedorId: '6737a1f0c2b4e8a1d4f00001', repartidorId: '6737a1f0c2b4e8a1d4f00002' }
+    const editado = { ...original, metodoCobro: 'TRANSFERENCIA_VENDEDOR' as const, vendedorId: '6737a1f0c2b4e8a1d4f00001', repartidorId: '6737a1f0c2b4e8a1d4f00002' }
     expect(toUpdatePayload(editado, original)).toEqual({ pagoDirectoVendedor: true })
+  })
+
+  it('un pago mixto se carga en el formulario y envía el monto solo si cambió', () => {
+    const original = pedidoToForm(makePedido({ montoTransferencia: 40000 }))
+    expect(original).toMatchObject({ metodoCobro: 'MIXTO', montoTransferencia: 40000 })
+    expect(toUpdatePayload({ ...original }, original)).toEqual({})
+    expect(toUpdatePayload({ ...original, montoTransferencia: 60000 }, original)).toEqual({ montoTransferencia: 60000 })
+    expect(toUpdatePayload({ ...original, metodoCobro: 'CONTRAENTREGA' }, original)).toEqual({ pagoDirectoVendedor: false })
   })
 
   it('conserva el producto del catálogo al editar', () => {
@@ -144,6 +166,8 @@ describe('calcularMontos', () => {
       costoDelivery: 38000,
       montoTotal: 119000,
       montoARendir: 81000,
+      montoTransferencia: 0,
+      pagoDirectoVendedor: false,
       totalCosto: null,
     })
   })
@@ -156,7 +180,17 @@ describe('calcularMontos', () => {
 
   it('con pago directo al vendedor el delivery no cobra y se descuenta el delivery (CU-11)', () => {
     // Ejemplo de CU-11: venta 50.000 · delivery 25.000.
-    expect(calcularMontos([fila('Remera', 1, 50000)], 25000, true)).toMatchObject({ totalVenta: 50000, montoTotal: 0, montoARendir: -25000 })
+    expect(calcularMontos([fila('Remera', 1, 50000)], 25000, 'TRANSFERENCIA_VENDEDOR')).toMatchObject({ totalVenta: 50000, montoTotal: 0, montoARendir: -25000 })
+  })
+
+  it('en un pago mixto el delivery cobra lo que no se transfirió', () => {
+    // 150.000: 100.000 por transferencia al vendedor y 50.000 en efectivo (delivery 25.000).
+    const montos = calcularMontos([fila('Combo', 1, 150000, { costoUnitario: 60000 })], 25000, 'MIXTO', 100000)
+    expect(montos).toMatchObject({ montoTransferencia: 100000, montoTotal: 50000, montoARendir: 25000 })
+    expect(ganancia(montos, montos.totalCosto)).toBe(65000)
+    // Mientras se escribe, un monto vacío o mayor a la venta no da importes imposibles.
+    expect(calcularMontos([fila('Combo', 1, 150000)], 25000, 'MIXTO', Number.NaN).montoTotal).toBe(150000)
+    expect(calcularMontos([fila('Combo', 1, 150000)], 25000, 'MIXTO', 900000).montoTotal).toBe(0)
   })
 
   it('suma el costo de los productos que lo tienen y calcula la ganancia (CU-15)', () => {
@@ -171,8 +205,8 @@ describe('calcularMontos', () => {
     // Ejemplo del cliente: 125.000 a Asunción (delivery 25.000), costo 60.000 → le quedan 40.000.
     const porDelivery = calcularMontos([fila('Combo', 1, 125000, { costoUnitario: 60000 })], 25000)
     expect(ganancia(porDelivery, porDelivery.totalCosto)).toBe(40000)
-    const directo = calcularMontos([fila('Combo', 1, 125000, { costoUnitario: 60000 })], 25000, true)
-    expect(ganancia({ ...directo, pagoDirectoVendedor: true }, directo.totalCosto)).toBe(40000)
+    const directo = calcularMontos([fila('Combo', 1, 125000, { costoUnitario: 60000 })], 25000, 'TRANSFERENCIA_VENDEDOR')
+    expect(ganancia(directo, directo.totalCosto)).toBe(40000)
   })
 
   it('ignora filas incompletas mientras se escribe', () => {

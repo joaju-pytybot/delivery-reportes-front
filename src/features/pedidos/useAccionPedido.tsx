@@ -5,15 +5,17 @@ import { useToast } from '@/components/ui/useToast'
 import { ApiError, getErrorMessage } from '@/lib/api/client'
 import { formatGs } from '@/lib/format'
 import { useTransicionPedido, type Transicion } from './api'
-import { metodoCobro, metodosCobro, type MetodoCobro } from './cobro'
+import { cobroToPayload, errorTransferencia, metodoCobro, type MetodoCobro } from './cobro'
 import { MetodoCobroSelector } from './components/MetodoCobroSelector'
 import { codigoPedido } from './numero'
 import type { Pedido } from './types'
 
-/** Lo que el delivery tiene que cobrar, o el aviso de que no cobra nada (CU-11). */
+/** Lo que el delivery tiene que cobrar, o el aviso de que no cobra nada (CU-11); en un pago mixto, solo el resto. */
 function cobro(pedido: Pedido) {
-  return pedido.pagoDirectoVendedor
-    ? 'No tenés que cobrar nada: el cliente ya le pagó al vendedor.'
+  if (pedido.pagoDirectoVendedor) return 'No tenés que cobrar nada: el cliente ya le pagó al vendedor.'
+  const transferido = pedido.montoTransferencia ?? 0
+  return transferido > 0
+    ? `Vas a cobrar ${formatGs(pedido.montoTotal)} a ${pedido.nombreCliente} (le transfirió ${formatGs(transferido)} al vendedor).`
     : `Vas a cobrar ${formatGs(pedido.montoTotal)} a ${pedido.nombreCliente}.`
 }
 
@@ -57,16 +59,19 @@ export function useAccionPedido() {
   const [pendiente, setPendiente] = useState<{ pedido: Pedido; accion: Transicion } | null>(null)
   // Al entregar, el delivery confirma cómo se cobró: viene marcado lo que cargó el vendedor y lo puede corregir (CU-08).
   const [metodo, setMetodo] = useState<MetodoCobro | null>(null)
+  const [transferencia, setTransferencia] = useState(Number.NaN)
   function pedir(pedido: Pedido, accion: Transicion) {
     setMetodo(accion === 'entregar' ? metodoCobro(pedido) : null)
+    setTransferencia(pedido.montoTransferencia && !pedido.pagoDirectoVendedor ? pedido.montoTransferencia : Number.NaN)
     setPendiente({ pedido, accion })
   }
+  const montoInvalido = Boolean(pendiente && metodo === 'MIXTO' && errorTransferencia(transferencia, pendiente.pedido.totalVenta))
 
   function ejecutar() {
     if (!pendiente) return
     const { pedido, accion } = pendiente
-    if (accion === 'entregar' && !metodo) return
-    const body = accion === 'entregar' && metodo ? { pagoDirectoVendedor: metodosCobro[metodo].pagoDirectoVendedor } : undefined
+    if (accion === 'entregar' && (!metodo || montoInvalido)) return
+    const body = accion === 'entregar' && metodo ? cobroToPayload(metodo, transferencia) : undefined
     mutation.mutate(
       { id: pedido._id, accion, body },
       {
@@ -93,13 +98,21 @@ export function useAccionPedido() {
           <Button variant="secondary" onClick={cerrar} disabled={mutation.isPending}>
             Volver
           </Button>
-          <Button variant="accent" onClick={ejecutar} loading={mutation.isPending} disabled={!metodo}>
+          <Button variant="accent" onClick={ejecutar} loading={mutation.isPending} disabled={!metodo || montoInvalido}>
             {copy.entregar.confirmar}
           </Button>
         </>
       }
     >
-      <MetodoCobroSelector pedido={pendiente.pedido} value={metodo} onChange={setMetodo} disabled={mutation.isPending} />
+      <MetodoCobroSelector
+        contexto="entrega"
+        totalVenta={pendiente.pedido.totalVenta}
+        value={metodo}
+        onChange={setMetodo}
+        transferencia={transferencia}
+        onTransferenciaChange={setTransferencia}
+        disabled={mutation.isPending}
+      />
     </Dialog>
   ) : pendiente && (
     <ConfirmDialog

@@ -293,6 +293,37 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     expect(body).toEqual({ pagoDirectoVendedor: false })
   })
 
+  it('pago mixto: viene marcado con el monto cargado y el delivery puede corregirlo', async () => {
+    // Venta 350.000: el vendedor cargó 100.000 por transferencia; en la realidad fueron 150.000.
+    const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id, totalVenta: 350000, montoTransferencia: 100000, montoTotal: 250000 })
+    let body: unknown
+    server.use(
+      http.get(`${API}/pedidos`, () => HttpResponse.json(paginated([tomado]))),
+      http.post(`${API}/pedidos/:id/entregar`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ ...tomado, estado: 'ENTREGADO', montoTransferencia: 150000, montoTotal: 200000 })
+      }),
+    )
+    const { user } = renderApp('/entregas?tab=pendientes', { usuario: delivery })
+
+    await user.click(await screen.findByRole('button', { name: /Marcar como entregado/ }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('radio', { name: /Pago mixto/ })).toBeChecked()
+    const monto = within(dialog).getByLabelText('Transferido al vendedor')
+    expect(monto).toHaveValue('100.000')
+    await user.clear(monto)
+    await user.type(monto, '400000')
+    expect(within(dialog).getByText('No puede superar el total de la venta')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Sí, fue entregado' })).toBeDisabled()
+    await user.clear(monto)
+    await user.type(monto, '150000')
+    expect(within(dialog).getByText('Cobré en efectivo: 200.000 Gs')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Sí, fue entregado' }))
+
+    expect(await screen.findByText(/marcado como entregado/)).toBeInTheDocument()
+    expect(body).toEqual({ montoTransferencia: 150000 })
+  })
+
   it('el delivery cancela un pedido que tomó (el cliente no atiende)', async () => {
     const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id, numero: 72 })
     let cancelado = false
@@ -452,15 +483,21 @@ describe('catálogo de productos (CU-15)', () => {
     expect(within(resumen).getByText(/^[−-]\s?23\.000 Gs$/)).toBeInTheDocument()
 
     await user.type(screen.getByLabelText(/Entrega: dirección o link/), 'Av. Principal 123, Luque')
-    await user.click(screen.getByLabelText(/El cliente ya le pagó al vendedor/))
+    await user.click(screen.getByRole('radio', { name: /Transferencia al vendedor/ }))
     expect(within(resumen).getByText('-38.000 Gs')).toBeInTheDocument()
+    // Pago mixto: 20.000 por transferencia al vendedor, el delivery cobra 25.000 y a rendir queda 25.000 − 38.000.
+    await user.click(screen.getByRole('radio', { name: /Pago mixto/ }))
+    await user.type(screen.getByLabelText('Transferido al vendedor'), '20000')
+    expect(screen.getByText('El delivery cobra en efectivo: 25.000 Gs')).toBeInTheDocument()
+    expect(within(resumen).getByText(/^[−-]\s?13\.000 Gs$/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Crear pedido' }))
 
     expect(await screen.findByText(/Pedido #62 creado/)).toBeInTheDocument()
     expect(body).toMatchObject({
       productos: [{ nombre: 'Remera', cantidad: 1, precioUnitario: 45000, productoId: remera._id, costoUnitario: 30000 }],
-      pagoDirectoVendedor: true,
+      montoTransferencia: 20000,
     })
+    expect(body).not.toHaveProperty('pagoDirectoVendedor')
     expect(body).not.toHaveProperty('vendedorId')
   })
 })
