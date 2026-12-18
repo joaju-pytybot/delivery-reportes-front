@@ -44,7 +44,7 @@ export function EntregaCard({ pedido, usuario, onAccion, cargando }: Props) {
 
         {asignadoAMi && (
           <p className="flex items-center gap-2 rounded-xl bg-naranja-50 px-3 py-2 text-sm font-semibold text-naranja-700">
-            <Icon name="pin" className="size-4" /> Asignado a vos: tomalo cuando lo retires.
+            <Icon name="pin" className="size-4" /> Tomalo cuando retires el paquete.
           </p>
         )}
 
@@ -90,6 +90,11 @@ export function EntregaCard({ pedido, usuario, onAccion, cargando }: Props) {
           <div className="flex items-baseline justify-between gap-3">
             <span className="text-sm text-gris">Cobro</span>
             <span className="font-bold text-azul-900">{metodosCobro[metodoCobro(pedido)].label}</span>
+          </div>
+        ) : pedido.estado === 'CANCELADO' ? (
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="text-sm text-gris">Venta</span>
+            <span className="tabular font-bold text-gris">{formatGs(pedido.totalVenta)} · no se cobra</span>
           </div>
         ) : pedido.pagoDirectoVendedor ? (
           <NoCobrar />

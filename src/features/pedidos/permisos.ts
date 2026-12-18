@@ -19,7 +19,8 @@ export function accionesDisponibles(pedido: Pedido, usuario: Usuario) {
     cancelar:
       (iniciado && esDuenio) ||
       (rol === 'REPARTIDOR' && esMio && (iniciado || pedido.estado === 'TOMADO')),
-    tomar: iniciado && rol === 'REPARTIDOR' && (!pedido.repartidorId || esMio),
+    // El delivery solo toma lo que le asignaron (un admin o la zona): los sin asignar esperan al admin.
+    tomar: iniciado && rol === 'REPARTIDOR' && esMio,
     entregar: pedido.estado === 'TOMADO' && (rol === 'ADMIN' || (rol === 'REPARTIDOR' && esMio)),
     asignar: rol === 'ADMIN' && (pedido.estado === 'INICIADO' || pedido.estado === 'TOMADO'),
     // CU-17: solo en zonas con transportadora, con el pedido tomado o entregado, por su delivery o un admin.

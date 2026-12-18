@@ -209,7 +209,7 @@ function AdminSection({
   const zonaId = useWatch({ control, name: 'zonaId' })
   const zona = opciones.find((opcion) => opcion.id === zonaId)
   const porDefecto = zona?.repartidorDefaultId ? admin.repartidores.find((usuario) => usuario._id === zona.repartidorDefaultId) : undefined
-  const automatico = !zona ? 'según la zona' : porDefecto ? porDefecto.nombre : 'sin asignar (disponible para todos)'
+  const automatico = !zona ? 'según la zona' : porDefecto ? porDefecto.nombre : 'sin asignar (lo asigna un admin)'
   const vendedores = admin.vendedores.filter((usuario) => usuario.activo)
   const repartidores = admin.repartidores.filter((usuario) => usuario.activo)
 

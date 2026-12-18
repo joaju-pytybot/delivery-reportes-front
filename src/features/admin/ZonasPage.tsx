@@ -152,7 +152,7 @@ const schema = z.object({
   descripcion: z.string().trim().max(500, 'Máximo 500 caracteres'),
   costoDelivery: z.number({ error: 'Ingresá el costo' }).int().min(0, 'No puede ser negativo').max(1_000_000_000, 'Máximo 1.000.000.000 Gs'),
   requiereTransportadora: z.boolean(),
-  /** '' = ninguno (los pedidos quedan disponibles para todos). */
+  /** '' = ninguno (los pedidos quedan sin asignar hasta que un admin los asigne). */
   repartidorDefaultId: z.string(),
   activa: z.boolean(),
 })
@@ -243,7 +243,7 @@ function ZonaFormDialog({ zona, repartidores, onClose }: { zona: Zona | null; re
         >
           {(a11y) => (
             <Select {...a11y} {...register('repartidorDefaultId')}>
-              <option value="">Ninguno (disponible para todos)</option>
+              <option value="">Ninguno (los pedidos quedan sin asignar)</option>
               {repartidores
                 .filter((usuario) => usuario.activo || usuario._id === zona?.repartidorDefaultId)
                 .map((usuario) => (
