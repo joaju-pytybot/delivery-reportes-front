@@ -115,7 +115,7 @@ export function PedidoDetalle({ pedido, acciones, extra }: { pedido: Pedido; acc
       <div className="space-y-5 lg:sticky lg:top-24">
         <CardSection title="Importes">
           <dl className="tabular space-y-2.5 text-sm">
-            <Fila label="Venta de productos" valor={formatGs(pedido.totalVenta)} />
+            <Fila label="Total de la venta" valor={formatGs(pedido.totalVenta)} />
             <Fila label="Delivery" valor={formatGs(pedido.costoDelivery)} />
             <div className="flex justify-between gap-3 border-t border-linea pt-2.5">
               <dt className="font-semibold">El delivery cobra</dt>

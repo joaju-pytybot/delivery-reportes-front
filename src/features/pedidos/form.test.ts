@@ -138,18 +138,20 @@ describe('pedidoFormSchema', () => {
 
 describe('calcularMontos', () => {
   it('replica las fórmulas del backend', () => {
-    // Ejemplo de CU-03: venta 119.000 + delivery 38.000.
+    // Ejemplo de CU-03: venta 119.000 con el envío (38.000) incluido.
     expect(calcularMontos(valoresValidos().productos, 38000)).toEqual({
       totalVenta: 119000,
       costoDelivery: 38000,
-      montoTotal: 157000,
-      montoARendir: 119000,
+      montoTotal: 119000,
+      montoARendir: 81000,
       totalCosto: null,
     })
   })
 
-  it('a rendir es la venta completa aunque el delivery cueste más', () => {
-    expect(calcularMontos([fila('Llavero', 1, 2000)], 5000)).toMatchObject({ montoTotal: 7000, montoARendir: 2000 })
+  it('el precio incluye el envío: el delivery cobra la venta y se descuenta al rendir', () => {
+    // Ejemplo del cliente: vende a 125.000 a Asunción (delivery 25.000).
+    expect(calcularMontos([fila('Combo', 1, 125000)], 25000)).toMatchObject({ montoTotal: 125000, montoARendir: 100000 })
+    expect(calcularMontos([fila('Llavero', 1, 2000)], 5000)).toMatchObject({ montoTotal: 2000, montoARendir: -3000 })
   })
 
   it('con pago directo al vendedor el delivery no cobra y se descuenta el delivery (CU-11)', () => {
@@ -165,6 +167,6 @@ describe('calcularMontos', () => {
   })
 
   it('ignora filas incompletas mientras se escribe', () => {
-    expect(calcularMontos([{ cantidad: 2, precioUnitario: Number.NaN }], 25000).montoARendir).toBe(0)
+    expect(calcularMontos([{ cantidad: 2, precioUnitario: Number.NaN }], 25000).montoARendir).toBe(-25000)
   })
 })

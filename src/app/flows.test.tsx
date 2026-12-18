@@ -102,7 +102,8 @@ describe('vendedor crea un pedido (CU-03)', () => {
 
     // Vista previa de importes (la calcula el front solo para mostrar).
     const resumen = screen.getByText('Resumen').closest('div')!.parentElement!
-    expect(within(resumen).getByText('128.000 Gs')).toBeInTheDocument()
+    // El precio incluye el envío: venta 90.000, delivery 38.000 → a rendir 52.000.
+    expect(within(resumen).getByText('52.000 Gs')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Crear pedido' }))
 

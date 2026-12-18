@@ -20,7 +20,7 @@ export function metodoCobro(pedido: Pick<Pedido, 'pagoDirectoVendedor'>): Metodo
   return pedido.pagoDirectoVendedor ? 'TRANSFERENCIA_VENDEDOR' : 'CONTRAENTREGA'
 }
 
-/** Lo que cobra el delivery si cobra contraentrega, aunque el vendedor haya cargado pago directo. */
-export function montoContraentrega(pedido: Pick<Pedido, 'totalVenta' | 'costoDelivery'>) {
-  return pedido.totalVenta + pedido.costoDelivery
+/** Lo que cobra el delivery si cobra contraentrega (el precio ya incluye el envío), aunque el vendedor haya cargado pago directo. */
+export function montoContraentrega(pedido: Pick<Pedido, 'totalVenta'>) {
+  return pedido.totalVenta
 }

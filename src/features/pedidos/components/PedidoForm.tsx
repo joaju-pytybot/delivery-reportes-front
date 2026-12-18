@@ -298,7 +298,7 @@ function ProductosSection({
       }
     >
       <p className="mb-3 text-xs text-gris">
-        <strong className="font-semibold text-tinta">Precio de venta:</strong> lo que paga el cliente por unidad.{' '}
+        <strong className="font-semibold text-tinta">Precio de venta:</strong> lo que paga el cliente por unidad, con el envío incluido: el delivery se descuenta al rendir.{' '}
         <strong className="font-semibold text-tinta">Costo:</strong> lo que te cuesta a vos por unidad; es opcional, solo sirve para calcular la ganancia y el delivery no lo ve.
       </p>
       <ul className="space-y-3">
@@ -437,7 +437,7 @@ function ResumenMontos({ control, opciones, zonaActual }: { control: Control<Ped
       <div className="bg-azul px-5 py-3 text-sm font-bold text-white">Resumen</div>
       <dl className="tabular space-y-2.5 px-5 py-4 text-sm">
         <div className="flex justify-between gap-3">
-          <dt className="text-gris">Venta de productos</dt>
+          <dt className="text-gris">Total de la venta</dt>
           <dd className="font-semibold">{formatGs(montos.totalVenta)}</dd>
         </div>
         <div className="flex justify-between gap-3">
