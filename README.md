@@ -74,11 +74,11 @@ vendedores y deliverys desde `/registro`.
 | Rol | Rutas | Puede |
 |---|---|---|
 | Vendedor | `/pedidos`, `/pedidos/nuevo`, `/pedidos/:id`, `/productos`, `/reportes` | Crear, ver, editar y cancelar sus pedidos (mientras estén INICIADOS, aunque estén asignados); marcar "el cliente ya me pagó"; catálogo con precio y costo; reporte mensual |
-| Delivery | `/entregas` (Disponibles / Pendientes / Entregados), `/reportes` | Ver primero los pedidos asignados a él, tomar disponibles, marcarlos como entregados, cancelar los suyos (asignados o tomados), subir la foto de la boleta de la transportadora |
+| Delivery | `/entregas` (Asignados / Pendientes / Entregados / Cancelados), `/reportes` | Ver solo los pedidos que le asignaron (no hay "disponibles para todos"), tomarlos al retirarlos, marcarlos como entregados, cancelar los suyos (asignados o tomados), subir la foto de la boleta de la transportadora |
 | Admin | `/admin/pedidos`, `/admin/deliverys`, `/admin/zonas`, `/admin/productos`, `/admin/usuarios`, `/reportes` | Todos los pedidos (crear a nombre de un vendedor, asignar o liberar el delivery), carga por delivery y zona, zonas con delivery por defecto, catálogos, usuarios y reportes |
 
-Ciclo del pedido: **Iniciado** (recibe su número `#N`) → *Asignado* (opcional: por el admin o
-por la zona; sigue siendo INICIADO) → **Tomado** → **Entregado** (o **Cancelado** mientras nadie
+Ciclo del pedido: **Iniciado** (recibe su número `#N`) → *Asignado* (por el admin o por la zona;
+sigue siendo INICIADO; sin asignar, ningún delivery lo ve) → **Tomado** → **Entregado** (o **Cancelado** mientras nadie
 lo tomó). El admin puede reasignar o liberar un pedido tomado. Las etiquetas visibles están en
 `src/features/pedidos/types.ts` (`estadoLabels`); "Asignado" lo arma `EstadoBadge`.
 
@@ -130,7 +130,7 @@ src/
 - **Fechas:** se muestran y filtran en hora de Paraguay; los filtros `desde`/`hasta` se envían
   como ISO con offset en un intervalo `[desde, hasta)`.
 - **Rate limit:** la API permite 300 requests cada 15 min por IP, así que la lista de pedidos
-  disponibles del delivery se refresca cada 30 s y solo con la pestaña visible.
+  asignados del delivery se refresca cada 30 s y solo con la pestaña visible.
 
 ## Deploy
 

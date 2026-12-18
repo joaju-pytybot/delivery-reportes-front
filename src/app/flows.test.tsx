@@ -123,14 +123,14 @@ describe('vendedor crea un pedido (CU-03)', () => {
 })
 
 describe('delivery toma un pedido (CU-07)', () => {
-  it('si otro delivery lo tomó primero (409), avisa y refresca la lista', async () => {
+  const asignado = () => makePedido({ repartidorId: makeUsuario('REPARTIDOR')._id, asignadoPor: 'ADMIN' })
+
+  it('si lo reasignaron (409), avisa y refresca la lista', async () => {
     let listados = 0
     server.use(
-      http.get(`${API}/pedidos`, ({ request }) => {
-        // "Asignados a vos" (repartidorId) vacío; los libres (sinAsignar) cambian tras el 409.
-        if (new URL(request.url).searchParams.get('repartidorId')) return HttpResponse.json(paginated([]))
+      http.get(`${API}/pedidos`, () => {
         listados++
-        return HttpResponse.json(paginated(listados === 1 ? [makePedido()] : []))
+        return HttpResponse.json(paginated(listados === 1 ? [asignado()] : []))
       }),
       http.post(`${API}/pedidos/:id/tomar`, async ({ request }) => {
         // Las transiciones no llevan body.
@@ -146,8 +146,8 @@ describe('delivery toma un pedido (CU-07)', () => {
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Tomar pedido' }))
 
-    expect(await screen.findByText(/otro delivery lo tomó/)).toBeInTheDocument()
-    expect(await screen.findByText('No hay pedidos disponibles')).toBeInTheDocument()
+    expect(await screen.findByText(/fue reasignado a otro delivery o cancelado/)).toBeInTheDocument()
+    expect(await screen.findByText('No tenés pedidos asignados')).toBeInTheDocument()
   })
 
   it('al tomarlo con éxito queda en pendientes', async () => {
@@ -156,8 +156,7 @@ describe('delivery toma un pedido (CU-07)', () => {
     server.use(
       http.get(`${API}/pedidos`, ({ request }) => {
         const params = new URL(request.url).searchParams
-        if (params.get('estado') === 'INICIADO' && params.get('repartidorId')) return HttpResponse.json(paginated([]))
-        if (params.get('estado') === 'INICIADO') return HttpResponse.json(paginated(tomadoOk ? [] : [makePedido()]))
+        if (params.get('estado') === 'INICIADO') return HttpResponse.json(paginated(tomadoOk ? [] : [asignado()]))
         return HttpResponse.json(paginated(tomadoOk ? [tomado] : []))
       }),
       http.post(`${API}/pedidos/:id/tomar`, () => {
@@ -172,6 +171,32 @@ describe('delivery toma un pedido (CU-07)', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Pendientes' }))
     expect(await screen.findByRole('button', { name: /Marcar como entregado/ })).toBeInTheDocument()
+  })
+
+  it('cada pestaña pide su estado, y Cancelados lista los cancelados sin acciones', async () => {
+    const estados: (string | null)[] = []
+    const cancelado = makePedido({ estado: 'CANCELADO', repartidorId: makeUsuario('REPARTIDOR')._id, canceladoAt: '2026-11-16T15:00:00.000Z' })
+    server.use(
+      http.get(`${API}/pedidos`, ({ request }) => {
+        const params = new URL(request.url).searchParams
+        estados.push(params.get('estado'))
+        // Nunca pide los sin asignar: el delivery solo ve lo suyo.
+        expect(params.get('sinAsignar')).toBeNull()
+        return HttpResponse.json(paginated(params.get('estado') === 'CANCELADO' ? [cancelado] : []))
+      }),
+    )
+    const { user } = renderApp('/entregas?tab=disponibles', { usuario: makeUsuario('REPARTIDOR') })
+
+    // Un enlace viejo a "Disponibles" cae en Asignados.
+    expect(await screen.findByRole('tab', { name: 'Asignados', selected: true })).toBeInTheDocument()
+    expect(await screen.findByText('No tenés pedidos asignados')).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Disponibles' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Cancelados' }))
+    const card = (await screen.findByText('P.A NETWORKS')).closest('li')!
+    expect(within(card).getByText('Cancelado')).toBeInTheDocument()
+    expect(within(card).queryByRole('button')).not.toBeInTheDocument()
+    expect(estados).toEqual(['INICIADO', 'CANCELADO'])
   })
 })
 
@@ -216,15 +241,15 @@ describe('reporte mensual (CU-05)', () => {
 describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
   const delivery = makeUsuario('REPARTIDOR')
 
-  it('el delivery ve primero los asignados a él y puede tomarlos', async () => {
+  it('el delivery ve solo los asignados a él y puede tomarlos', async () => {
     const asignado = makePedido({ _id: '6737c000c2b4e8a1d4f00201', numero: 61, nombreCliente: 'CLIENTE ASIGNADO', repartidorId: delivery._id, asignadoPor: 'ZONA' })
     let tomarBody: string | undefined
     server.use(
       http.get(`${API}/pedidos`, ({ request }) => {
         const params = new URL(request.url).searchParams
-        if (params.get('repartidorId') === delivery._id) return HttpResponse.json(paginated([asignado]))
-        expect(params.get('sinAsignar')).toBe('true')
-        return HttpResponse.json(paginated([makePedido()]))
+        expect(params.get('estado')).toBe('INICIADO')
+        expect(params.get('sinAsignar')).toBeNull()
+        return HttpResponse.json(paginated([asignado]))
       }),
       http.post(`${API}/pedidos/:id/tomar`, async ({ request, params }) => {
         expect(params.id).toBe(asignado._id)
@@ -234,12 +259,11 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     )
     const { user } = renderApp('/entregas', { usuario: delivery })
 
-    const seccion = (await screen.findByRole('heading', { name: /Asignados a vos/ })).closest('section')!
-    expect(within(seccion).getByText('CLIENTE ASIGNADO')).toBeInTheDocument()
-    expect(within(seccion).getByText(/tomalo cuando lo retires/)).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Disponibles para todos' })).toBeInTheDocument()
+    const card = (await screen.findByText('CLIENTE ASIGNADO')).closest('li')!
+    expect(within(card).getByText(/Tomalo cuando retires el paquete/)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Disponibles para todos' })).not.toBeInTheDocument()
 
-    await user.click(within(seccion).getByRole('button', { name: 'Tomar pedido' }))
+    await user.click(within(card).getByRole('button', { name: 'Tomar pedido' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('¿Tomar el pedido #61?')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Tomar pedido' }))
@@ -362,7 +386,7 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
   it('un pedido con pago directo le avisa al delivery que no cobre', async () => {
     server.use(http.get(`${API}/pedidos`, ({ request }) => {
       const params = new URL(request.url).searchParams
-      return HttpResponse.json(paginated(params.get('sinAsignar') ? [makePedido({ pagoDirectoVendedor: true, montoTotal: 0 })] : []))
+      return HttpResponse.json(paginated(params.get('estado') === 'INICIADO' ? [makePedido({ repartidorId: delivery._id, pagoDirectoVendedor: true, montoTotal: 0 })] : []))
     }))
     renderApp('/entregas', { usuario: delivery })
     expect(await screen.findByText(/No cobrar: el cliente ya le pagó al vendedor/)).toBeInTheDocument()

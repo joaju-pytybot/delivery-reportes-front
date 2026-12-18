@@ -44,7 +44,7 @@ export function EntregaCard({ pedido, usuario, onAccion, cargando }: Props) {
 
         {asignadoAMi && (
           <p className="flex items-center gap-2 rounded-xl bg-naranja-50 px-3 py-2 text-sm font-semibold text-naranja-700">
-            <Icon name="pin" className="size-4" /> Asignado a vos: tomalo cuando lo retires.
+            <Icon name="pin" className="size-4" /> Tomalo cuando retires el paquete.
           </p>
         )}
 

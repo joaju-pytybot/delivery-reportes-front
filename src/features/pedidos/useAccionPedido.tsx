@@ -25,7 +25,7 @@ const copy: Record<Transicion, { titulo: (pedido: Pedido) => string; descripcion
     descripcion: (pedido) => `Quedará a tu cargo. ${cobro(pedido)}`,
     confirmar: 'Tomar pedido',
     exito: (pedido) => `Pedido ${codigoPedido(pedido)} tomado. ¡Buen viaje!`,
-    conflicto: 'El pedido ya no está disponible: otro delivery lo tomó o fue asignado a otro.',
+    conflicto: 'El pedido ya no está disponible: fue reasignado a otro delivery o cancelado.',
     tone: 'primary',
   },
   entregar: {
@@ -44,7 +44,7 @@ const copy: Record<Transicion, { titulo: (pedido: Pedido) => string; descripcion
     descripcion: (pedido) =>
       pedido.estado === 'TOMADO'
         ? 'El pedido no se va a entregar. Si ya retiraste el paquete, coordiná con el vendedor para devolverlo. Esta acción no se puede deshacer.'
-        : 'El pedido dejará de estar disponible para los deliverys. Esta acción no se puede deshacer.',
+        : 'El pedido no se va a entregar y deja de estar en curso. Esta acción no se puede deshacer.',
     confirmar: 'Cancelar pedido',
     exito: (pedido) => `Pedido ${codigoPedido(pedido)} cancelado.`,
     conflicto: 'El pedido ya no se puede cancelar: cambió de estado o fue reasignado.',

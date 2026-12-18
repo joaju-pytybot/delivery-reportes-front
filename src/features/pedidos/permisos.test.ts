@@ -19,7 +19,9 @@ describe('accionesDisponibles con pedidos asignados (CU-12/13)', () => {
   it('solo el delivery asignado puede tomarlo', () => {
     expect(accionesDisponibles(asignado, delivery).tomar).toBe(true)
     expect(accionesDisponibles(asignado, otroDelivery).tomar).toBe(false)
-    expect(accionesDisponibles(makePedido(), otroDelivery).tomar).toBe(true)
+    // Sin asignar, ningún delivery lo toma: lo distribuye el admin.
+    expect(accionesDisponibles(makePedido(), otroDelivery).tomar).toBe(false)
+    expect(accionesDisponibles(makePedido(), delivery).tomar).toBe(false)
   })
 
   it('el admin puede asignar en INICIADO y TOMADO, nunca en ENTREGADO ni CANCELADO', () => {

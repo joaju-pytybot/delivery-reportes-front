@@ -40,7 +40,7 @@ export function NuevoPedidoPage({ basePath = '/pedidos' }: { basePath?: string }
           toast.success(
             estaAsignado(pedido)
               ? `Pedido ${codigoPedido(pedido)} creado y asignado a un delivery.`
-              : `Pedido ${codigoPedido(pedido)} creado. Ya está disponible para los deliverys.`,
+              : `Pedido ${codigoPedido(pedido)} creado. Queda sin asignar hasta que un admin lo asigne a un delivery.`,
           )
           navigate(`${basePath}/${pedido._id}`, { replace: true })
         }}
