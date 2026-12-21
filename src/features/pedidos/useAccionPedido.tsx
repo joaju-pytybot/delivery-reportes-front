@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog, Dialog } from '@/components/ui/Dialog'
+import { Field, Textarea } from '@/components/ui/Field'
 import { useToast } from '@/components/ui/useToast'
 import { ApiError, getErrorMessage } from '@/lib/api/client'
 import { formatGs } from '@/lib/format'
 import { useTransicionPedido, type Transicion } from './api'
+import { MAX_MOTIVO } from './cancelacion'
 import { cobroToPayload, errorTransferencia, metodoCobro, type MetodoCobro } from './cobro'
 import { MetodoCobroSelector } from './components/MetodoCobroSelector'
 import { codigoPedido } from './numero'
@@ -60,18 +62,24 @@ export function useAccionPedido() {
   // Al entregar, el delivery confirma cómo se cobró: viene marcado lo que cargó el vendedor y lo puede corregir (CU-08).
   const [metodo, setMetodo] = useState<MetodoCobro | null>(null)
   const [transferencia, setTransferencia] = useState(Number.NaN)
+  // CU-25: cancelar exige un motivo (1–500, se recorta) en los tres roles.
+  const [motivo, setMotivo] = useState('')
   function pedir(pedido: Pedido, accion: Transicion) {
     setMetodo(accion === 'entregar' ? metodoCobro(pedido) : null)
+    setMotivo('')
     setTransferencia(pedido.montoTransferencia && !pedido.pagoDirectoVendedor ? pedido.montoTransferencia : Number.NaN)
     setPendiente({ pedido, accion })
   }
   const montoInvalido = Boolean(pendiente && metodo === 'MIXTO' && errorTransferencia(transferencia, pendiente.pedido.totalVenta))
+  const motivoListo = motivo.trim().length > 0 && motivo.length <= MAX_MOTIVO
 
   function ejecutar() {
     if (!pendiente) return
     const { pedido, accion } = pendiente
     if (accion === 'entregar' && (!metodo || montoInvalido)) return
-    const body = accion === 'entregar' && metodo ? cobroToPayload(metodo, transferencia) : undefined
+    if (accion === 'cancelar' && !motivoListo) return
+    const body =
+      accion === 'entregar' && metodo ? cobroToPayload(metodo, transferencia) : accion === 'cancelar' ? { motivo: motivo.trim() } : undefined
     mutation.mutate(
       { id: pedido._id, accion, body },
       {
@@ -113,6 +121,37 @@ export function useAccionPedido() {
         onTransferenciaChange={setTransferencia}
         disabled={mutation.isPending}
       />
+    </Dialog>
+  ) : pendiente && pendiente.accion === 'cancelar' ? (
+    <Dialog
+      open
+      title={copy.cancelar.titulo(pendiente.pedido)}
+      description={copy.cancelar.descripcion(pendiente.pedido)}
+      onClose={cerrar}
+      footer={
+        <>
+          <Button variant="secondary" onClick={cerrar} disabled={mutation.isPending}>
+            Volver
+          </Button>
+          <Button variant="danger" onClick={ejecutar} loading={mutation.isPending} disabled={!motivoListo}>
+            {copy.cancelar.confirmar}
+          </Button>
+        </>
+      }
+    >
+      <Field label="Motivo" hint={`${motivo.length}/${MAX_MOTIVO} · Lo ven el vendedor, el delivery y el administrador.`}>
+        {(a11y) => (
+          <Textarea
+            {...a11y}
+            value={motivo}
+            onChange={(event) => setMotivo(event.target.value)}
+            maxLength={MAX_MOTIVO}
+            placeholder="Ej.: el cliente no atiende"
+            disabled={mutation.isPending}
+            autoFocus
+          />
+        )}
+      </Field>
     </Dialog>
   ) : pendiente && (
     <ConfirmDialog

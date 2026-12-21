@@ -62,23 +62,7 @@ export function finDiaExclusivoISO(date: string) {
   return inicioDiaISO(next.toISOString().slice(0, 10))
 }
 
-/** Año y mes actuales en Paraguay. */
-export function mesActual(now = new Date()) {
-  const [anio, mes] = toISODate(now).split('-').map(Number)
-  return { anio, mes }
+/** Primer día del mes de una fecha calendario: "2026-12-20" → "2026-12-01". */
+export function inicioMes(date: string = toISODate()) {
+  return `${date.slice(0, 8)}01`
 }
-
-export const MESES = [
-  'Enero',
-  'Febrero',
-  'Marzo',
-  'Abril',
-  'Mayo',
-  'Junio',
-  'Julio',
-  'Agosto',
-  'Septiembre',
-  'Octubre',
-  'Noviembre',
-  'Diciembre',
-] as const

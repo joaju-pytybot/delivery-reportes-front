@@ -6,8 +6,11 @@ import type { CreatePedidoPayload, Pedido, PedidoFiltros, UpdatePedidoPayload } 
 
 export type Transicion = 'tomar' | 'entregar' | 'cancelar'
 
-/** Único body aceptado por una transición: cómo se cobró al entregar (CU-08), pago directo o monto transferido. */
-export type TransicionBody = { pagoDirectoVendedor: boolean } | { montoTransferencia: number }
+/**
+ * Body de una transición: al entregar, cómo se cobró (CU-08), pago directo o monto transferido;
+ * al cancelar, el motivo (CU-25, obligatorio para los tres roles). Tomar no lleva body.
+ */
+export type TransicionBody = { pagoDirectoVendedor: boolean } | { montoTransferencia: number } | { motivo: string }
 
 /** Traduce los filtros de UI (días calendario) al contrato de la API (ISO con offset, [desde, hasta)). */
 export function toListQuery({ desde, hasta, ...rest }: PedidoFiltros) {
@@ -23,7 +26,7 @@ export const pedidosApi = {
   get: (id: string) => apiFetch<Pedido>(`/pedidos/${id}`),
   create: (payload: CreatePedidoPayload) => apiFetch<Pedido>('/pedidos', { method: 'POST', body: payload }),
   update: (id: string, payload: UpdatePedidoPayload) => apiFetch<Pedido>(`/pedidos/${id}`, { method: 'PATCH', body: payload }),
-  // Tomar y cancelar no llevan body (el backend rechaza campos desconocidos).
+  // Tomar no lleva body (el backend rechaza campos desconocidos). Cancelar manda { motivo } (CU-25).
   // Entregar manda cómo se cobró (CU-08): todo al vendedor, todo contraentrega o el monto transferido (mixto).
   transicion: (id: string, accion: Transicion, body?: TransicionBody) => apiFetch<Pedido>(`/pedidos/${id}/${accion}`, { method: 'POST', body }),
   /** CU-12: asignar, cambiar o liberar (`null`) el delivery. Solo ADMIN. */

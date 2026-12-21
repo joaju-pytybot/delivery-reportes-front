@@ -7,6 +7,7 @@ import { codigoPedido } from '../numero'
 import { VerBoletaButton } from './Boleta'
 import type { Pedido } from '../types'
 import { EstadoBadge } from './EstadoBadge'
+import { MotivoCancelacion } from './MotivoCancelacion'
 
 interface Props {
   pedidos: Pedido[]
@@ -71,6 +72,7 @@ export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreReparti
                   <Monto label="Delivery" valor={pedido.costoDelivery} />
                   <Monto label="A rendir" valor={pedido.montoARendir} destacado />
                 </div>
+                <MotivoCancelacion pedido={pedido} compacto />
                 {nombreRepartidor && pedido.repartidorId && (
                   <p className="flex items-center justify-between gap-1.5 text-xs text-gris">
                     <span className="flex items-center gap-1.5">
@@ -162,6 +164,7 @@ export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreReparti
                   <Link to={`${basePath}/${pedido._id}`} className="block truncate font-semibold text-tinta after:absolute after:inset-0 group-hover:text-azul">
                     {pedido.nombreCliente}
                   </Link>
+                  <MotivoCancelacion pedido={pedido} compacto />
                 </td>
                 {mostrarVendedor && <td className="max-w-40 truncate px-4 py-3">{pedido.vendedorNombre}</td>}
                 <td className="px-4 py-3">{pedido.zonaNombre}</td>

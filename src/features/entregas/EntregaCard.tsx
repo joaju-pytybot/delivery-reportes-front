@@ -6,6 +6,7 @@ import { codigoPedido } from '@/features/pedidos/numero'
 import { accionesDisponibles, estaAsignado } from '@/features/pedidos/permisos'
 import { metodoCobro, metodosCobro } from '@/features/pedidos/cobro'
 import { EstadoBadge } from '@/features/pedidos/components/EstadoBadge'
+import { MotivoCancelacion } from '@/features/pedidos/components/MotivoCancelacion'
 import { SubirBoletaButton, VerBoletaButton } from '@/features/pedidos/components/Boleta'
 import { NoCobrar, TelLink, UbicacionLink } from '@/features/pedidos/components/PedidoDetalle'
 import type { Transicion } from '@/features/pedidos/api'
@@ -92,10 +93,13 @@ export function EntregaCard({ pedido, usuario, onAccion, cargando }: Props) {
             <span className="font-bold text-azul-900">{metodosCobro[metodoCobro(pedido)].label}</span>
           </div>
         ) : pedido.estado === 'CANCELADO' ? (
-          <div className="flex items-baseline justify-between gap-3">
-            <span className="text-sm text-gris">Venta</span>
-            <span className="tabular font-bold text-gris">{formatGs(pedido.totalVenta)} · no se cobra</span>
-          </div>
+          <>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-sm text-gris">Venta</span>
+              <span className="tabular font-bold text-gris">{formatGs(pedido.totalVenta)} · no se cobra</span>
+            </div>
+            <MotivoCancelacion pedido={pedido} />
+          </>
         ) : pedido.pagoDirectoVendedor ? (
           <NoCobrar />
         ) : (
