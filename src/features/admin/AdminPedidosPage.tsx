@@ -10,7 +10,7 @@ import { AsignarDeliveryDialog } from '@/features/pedidos/components/AsignarDeli
 import { PedidoFiltrosBar } from '@/features/pedidos/components/PedidoFiltrosBar'
 import type { Pedido } from '@/features/pedidos/types'
 import { PedidosLista, type Seleccion } from '@/features/pedidos/components/PedidosLista'
-import { RendicionBar } from '@/features/pedidos/components/RendicionBar'
+import { SeleccionBar } from '@/features/pedidos/components/SeleccionBar'
 import { useFiltrosURL } from '@/features/pedidos/useFiltrosURL'
 import { useUsuariosPorRol } from '@/features/usuarios/api'
 import { useZonas } from '@/features/zonas/api'
@@ -24,7 +24,7 @@ export function AdminPedidosPage() {
   const vendedores = useUsuariosPorRol('VENDEDOR')
   const repartidores = useUsuariosPorRol('REPARTIDOR')
   const [asignando, setAsignando] = useState<Pedido | null>(null)
-  // CU-18: entregados elegidos para marcar la rendición; se conservan al cambiar de página o filtro.
+  // Pedidos elegidos para imprimir o, los entregados, marcar la rendición (CU-18); se conservan al cambiar de página o filtro.
   const [seleccionados, setSeleccionados] = useState<ReadonlyMap<string, Pedido>>(new Map())
   const seleccion: Seleccion = {
     ids: new Set(seleccionados.keys()),
@@ -91,7 +91,13 @@ export function AdminPedidosPage() {
           <Pagination pagina={query.data.pagina} limite={query.data.limite} total={query.data.total} onChange={(pagina) => setFiltros({ pagina })} />
         </>
       )}
-      {seleccionados.size > 0 && <RendicionBar seleccionados={[...seleccionados.values()]} onLimpiar={() => setSeleccionados(new Map())} />}
+      {seleccionados.size > 0 && (
+        <SeleccionBar
+          seleccionados={[...seleccionados.values()]}
+          onLimpiar={() => setSeleccionados(new Map())}
+          nombreRepartidor={(id) => repartidores.porId.get(id)?.nombre}
+        />
+      )}
       {asignando && <AsignarDeliveryDialog pedido={asignando} repartidores={repartidores.data ?? []} onClose={() => setAsignando(null)} />}
     </>
   )

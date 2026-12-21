@@ -1,0 +1,97 @@
+import { useState } from 'react'
+import { flushSync } from 'react-dom'
+import { Button } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
+import { Field, Input } from '@/components/ui/Field'
+import { Icon } from '@/components/ui/Icon'
+import { useToast } from '@/components/ui/useToast'
+import { getErrorMessage } from '@/lib/api/client'
+import { formatGs, toISODate } from '@/lib/format'
+import { useRendicion } from '../api'
+import { puedeRendirse } from '../rendicion'
+import type { Pedido } from '../types'
+import { HojasPedidos } from './HojasPedidos'
+
+const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
+
+interface Props {
+  seleccionados: Pedido[]
+  onLimpiar: () => void
+  nombreRepartidor?: (id: string) => string | undefined
+}
+
+/**
+ * Barra fija con los pedidos seleccionados: se imprimen (una hoja por pedido) y, los entregados por
+ * un delivery, se marcan como rendidos en la fecha elegida (CU-18, por defecto hoy) o se desmarcan
+ * si fue un error.
+ */
+export function SeleccionBar({ seleccionados, onLimpiar, nombreRepartidor }: Props) {
+  const toast = useToast()
+  const rendicion = useRendicion()
+  const [fecha, setFecha] = useState(() => toISODate())
+  const [accion, setAccion] = useState<'marcar' | 'desmarcar' | null>(null)
+  const [imprimiendo, setImprimiendo] = useState(false)
+  const rendibles = seleccionados.filter(puedeRendirse)
+  const pendientes = rendibles.filter((pedido) => !pedido.rendidoAt)
+  const rendidos = rendibles.filter((pedido) => pedido.rendidoAt)
+  const cobrado = rendibles.reduce((total, pedido) => total + pedido.montoTotal, 0)
+  const fechaValida = /^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha <= toISODate()
+
+  function ejecutar(rendido: boolean) {
+    const pedidos = rendido ? pendientes : rendidos
+    setAccion(rendido ? 'marcar' : 'desmarcar')
+    rendicion.mutate(
+      { ids: pedidos.map((pedido) => pedido._id), rendido, ...(rendido ? { fecha } : {}) },
+      {
+        onSuccess: ({ actualizados }) => {
+          toast.success(rendido ? `${plural(actualizados, 'pedido marcado', 'pedidos marcados')} como rendido.` : `${plural(actualizados, 'pedido vuelve', 'pedidos vuelven')} a pendiente de rendir.`)
+          onLimpiar()
+        },
+        onError: (error) => toast.error(getErrorMessage(error)),
+        onSettled: () => setAccion(null),
+      },
+    )
+  }
+
+  function imprimir() {
+    // Las hojas se montan antes de abrir el diálogo de impresión y se desmontan al cerrarlo.
+    flushSync(() => setImprimiendo(true))
+    window.addEventListener('afterprint', () => setImprimiendo(false), { once: true })
+    window.print()
+  }
+
+  return (
+    <Card role="region" aria-label="Pedidos seleccionados" className="sticky bottom-24 z-20 mt-4 border-azul/30 p-4 shadow-lg md:bottom-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-0 flex-1 basis-48">
+          <p className="font-bold text-tinta">{plural(seleccionados.length, 'pedido seleccionado', 'pedidos seleccionados')}</p>
+          {rendibles.length > 0 && <p className="tabular text-sm text-gris">Cobrado por el delivery: {formatGs(cobrado)}</p>}
+        </div>
+        {rendibles.length > 0 && (
+          <Field label="Fecha de rendición" className="w-44" error={fechaValida ? undefined : 'Elegí una fecha hasta hoy'}>
+            {(a11y) => <Input {...a11y} type="date" value={fecha} max={toISODate()} onChange={(event) => setFecha(event.target.value)} />}
+          </Field>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {rendibles.length > 0 && (
+            <Button onClick={() => ejecutar(true)} disabled={!pendientes.length || !fechaValida || rendicion.isPending} loading={accion === 'marcar'}>
+              Marcar como rendidos{pendientes.length > 0 && pendientes.length < seleccionados.length ? ` (${pendientes.length})` : ''}
+            </Button>
+          )}
+          {rendidos.length > 0 && (
+            <Button variant="secondary" onClick={() => ejecutar(false)} disabled={rendicion.isPending} loading={accion === 'desmarcar'}>
+              Desmarcar{rendidos.length < seleccionados.length ? ` (${rendidos.length})` : ''}
+            </Button>
+          )}
+          <Button variant="secondary" onClick={imprimir}>
+            <Icon name="printer" className="size-4" /> Imprimir
+          </Button>
+          <Button variant="ghost" onClick={onLimpiar} disabled={rendicion.isPending}>
+            Quitar selección
+          </Button>
+        </div>
+      </div>
+      {imprimiendo && <HojasPedidos pedidos={seleccionados} nombreRepartidor={nombreRepartidor} />}
+    </Card>
+  )
+}

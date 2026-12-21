@@ -579,7 +579,9 @@ describe('rendición de los deliverys (CU-18)', () => {
     let body: unknown
     server.use(
       http.get(`${API}/pedidos`, ({ request }) => {
-        query = new URL(request.url).searchParams
+        const params = new URL(request.url).searchParams
+        // El contador de entregados (limite=1) no es la lista.
+        if (params.get('limite') !== '1') query = params
         return HttpResponse.json(paginated(pedidos))
       }),
       http.get(`${API}/usuarios`, () => HttpResponse.json(paginated([delivery]))),
@@ -595,11 +597,10 @@ describe('rendición de los deliverys (CU-18)', () => {
     expect(screen.getAllByText('Rendido 12/12/2026')).not.toHaveLength(0)
     expect(query?.get('rendido')).toBe('false')
     expect(screen.getByLabelText('Rendición')).toHaveValue('false')
-    // El pedido en curso no se puede seleccionar.
-    expect(screen.queryByRole('checkbox', { name: /pedido #84/ })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('checkbox', { name: 'Seleccionar todos los entregados de la página' }))
-    const barra = screen.getByRole('region', { name: 'Rendición de los pedidos seleccionados' })
-    expect(within(barra).getByText('3 pedidos seleccionados')).toBeInTheDocument()
+    await user.click(screen.getByRole('checkbox', { name: 'Seleccionar todos los pedidos de la página' }))
+    const barra = screen.getByRole('region', { name: 'Pedidos seleccionados' })
+    expect(within(barra).getByText('4 pedidos seleccionados')).toBeInTheDocument()
+    // El pedido en curso se puede seleccionar (para imprimir), pero no entra en la rendición.
     expect(within(barra).getByText('Cobrado por el delivery: 250.000 Gs')).toBeInTheDocument()
     // Uno ya estaba rendido: se puede desmarcar aparte.
     expect(within(barra).getByRole('button', { name: 'Desmarcar (1)' })).toBeInTheDocument()
@@ -611,7 +612,57 @@ describe('rendición de los deliverys (CU-18)', () => {
 
     expect(await screen.findByText('2 pedidos marcados como rendido.')).toBeInTheDocument()
     expect(body).toEqual({ ids: ['6737c000c2b4e8a1d4f00401', '6737c000c2b4e8a1d4f00402'], rendido: true, fecha: '2026-12-15' })
-    expect(screen.queryByRole('region', { name: 'Rendición de los pedidos seleccionados' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Pedidos seleccionados' })).not.toBeInTheDocument()
+  })
+
+  it('el admin imprime los pedidos seleccionados, una hoja por pedido', async () => {
+    const delivery = makeUsuario('REPARTIDOR')
+    const pedidos = [
+      makePedido({ _id: '6737c000c2b4e8a1d4f00412', numero: 92, nombreCliente: 'Ana Duarte', repartidorId: delivery._id, estado: 'TOMADO', observaciones: 'Tocar timbre' }),
+      makePedido({
+        _id: '6737c000c2b4e8a1d4f00411',
+        numero: 91,
+        nombreCliente: 'Bruno Sosa',
+        pagoDirectoVendedor: true,
+        ubicacionEntrega: { direccion: 'https://maps.app.goo.gl/abc123' },
+      }),
+      makePedido({ _id: '6737c000c2b4e8a1d4f00413', numero: 93, nombreCliente: 'Carla Ríos' }),
+    ]
+    server.use(
+      http.get(`${API}/pedidos`, () => HttpResponse.json(paginated(pedidos))),
+      http.get(`${API}/usuarios`, ({ request }) =>
+        HttpResponse.json(paginated(new URL(request.url).searchParams.get('rol') === 'REPARTIDOR' ? [delivery] : [])),
+      ),
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([]))),
+    )
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {
+      // Al abrir el diálogo, las hojas ya están en la página.
+      const hojas = within(screen.getByTestId('impresion-pedidos')).getAllByRole('article')
+      expect(hojas.map((hoja) => hoja.getAttribute('aria-label'))).toEqual(['Pedido #91', 'Pedido #92'])
+    })
+    const { user } = renderApp('/admin/pedidos', { usuario: makeUsuario('ADMIN') })
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Seleccionar el pedido #92' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Seleccionar el pedido #91' }))
+    const barra = screen.getByRole('region', { name: 'Pedidos seleccionados' })
+    // Sin entregados en la selección no hay nada que rendir.
+    expect(within(barra).queryByRole('button', { name: /Marcar como rendidos/ })).not.toBeInTheDocument()
+    await user.click(within(barra).getByRole('button', { name: 'Imprimir' }))
+
+    expect(print).toHaveBeenCalledTimes(1)
+    const [bruno, ana] = within(screen.getByTestId('impresion-pedidos')).getAllByRole('article')
+    expect(within(ana).getByText('Ana Duarte')).toBeInTheDocument()
+    expect(within(ana).getByText(delivery.nombre)).toBeInTheDocument()
+    expect(within(ana).getByText('Tocar timbre')).toBeInTheDocument()
+    expect(within(ana).getByText('350.000 Gs')).toBeInTheDocument()
+    expect(within(bruno).getByText('No cobrar')).toBeInTheDocument()
+    expect(within(bruno).getByText('https://maps.app.goo.gl/abc123')).toBeInTheDocument()
+    expect(within(bruno).getByText('Sin asignar')).toBeInTheDocument()
+
+    // Al cerrar el diálogo de impresión, las hojas se van.
+    window.dispatchEvent(new Event('afterprint'))
+    await waitFor(() => expect(screen.queryByTestId('impresion-pedidos')).not.toBeInTheDocument())
+    print.mockRestore()
   })
 })
 
