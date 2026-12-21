@@ -1,5 +1,6 @@
 import { useSearchParams } from 'react-router'
 import { EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
+import { ContadorEntregados } from '@/features/pedidos/components/ContadorEntregados'
 import { Pagination } from '@/components/ui/Pagination'
 import { PageLoader } from '@/components/ui/Spinner'
 import { Tabs } from '@/components/ui/Tabs'
@@ -68,7 +69,11 @@ export function EntregasPage() {
 
   return (
     <>
-      <PageHeader title="Entregas" description={`Hola, ${usuario.nombre.split(' ')[0]}. Estos son los pedidos que te asignaron.`} />
+      <PageHeader
+        title="Entregas"
+        description={`Hola, ${usuario.nombre.split(' ')[0]}. Estos son los pedidos que te asignaron.`}
+        actions={<ContadorEntregados />}
+      />
       <div className="mb-5">
         <Tabs
           label="Pedidos por estado"

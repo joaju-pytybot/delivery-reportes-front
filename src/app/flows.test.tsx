@@ -179,7 +179,8 @@ describe('delivery toma un pedido (CU-07)', () => {
     server.use(
       http.get(`${API}/pedidos`, ({ request }) => {
         const params = new URL(request.url).searchParams
-        estados.push(params.get('estado'))
+        // El contador de entregados (limite=1) no es una pestaña.
+        if (params.get('limite') !== '1') estados.push(params.get('estado'))
         // Nunca pide los sin asignar: el delivery solo ve lo suyo.
         expect(params.get('sinAsignar')).toBeNull()
         return HttpResponse.json(paginated(params.get('estado') === 'CANCELADO' ? [cancelado] : []))
