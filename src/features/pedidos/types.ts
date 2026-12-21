@@ -52,6 +52,32 @@ export interface Boleta {
   subidaPor: string
 }
 
+/** Rendición (CU-18) o liquidación (CU-23) que un cambio del admin deshizo, con el monto por el que se había cerrado. */
+export interface CierreDeshecho {
+  at: string
+  por: string | null
+  monto: number
+}
+
+/**
+ * CU-26 (solo ADMIN): lo que un admin cambió a mano. EDICION trae los `campos` que cambiaron;
+ * ESTADO, de qué estado a cuál y por qué; ASIGNACION solo aparece cuando cambiar el delivery
+ * deshizo una rendición (el resto está en el historial de asignaciones).
+ */
+export interface CambioPedido {
+  tipo: 'EDICION' | 'ESTADO' | 'ASIGNACION'
+  por: string
+  porNombre?: string
+  at: string
+  campos?: string[]
+  estadoAnterior?: Estado
+  estadoNuevo?: Estado
+  motivo?: string
+  entregadoAtAnterior?: string
+  rendicionDeshecha?: CierreDeshecho
+  liquidacionDeshecha?: CierreDeshecho
+}
+
 /** Quién dejó el pedido asignado mientras sigue INICIADO (CU-12/13). */
 export type AsignadoPor = 'ADMIN' | 'ZONA' | null
 
@@ -105,6 +131,8 @@ export interface Pedido {
   liquidadoPor?: string | null
   /** null (o ausente en pedidos viejos) mientras no se subió. */
   boleta?: Boleta | null
+  /** CU-26, solo ADMIN: correcciones hechas a mano, de la más vieja a la más nueva. Ausente si no hubo. */
+  historialCambios?: CambioPedido[]
   createdAt: string
   updatedAt: string
 }

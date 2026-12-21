@@ -3,7 +3,7 @@ import { catalogoKeys } from '@/features/catalogo/api'
 import { apiFetch } from '@/lib/api/client'
 import { finDiaExclusivoISO, inicioDiaISO } from '@/lib/format'
 import type { Paginated } from '@/lib/types'
-import type { CreatePedidoPayload, Pedido, PedidoFiltros, UpdatePedidoPayload } from './types'
+import type { CreatePedidoPayload, Estado, Pedido, PedidoFiltros, UpdatePedidoPayload } from './types'
 
 export type Transicion = 'tomar' | 'entregar' | 'cancelar'
 
@@ -12,6 +12,16 @@ export type Transicion = 'tomar' | 'entregar' | 'cancelar'
  * al cancelar, el motivo (CU-25, obligatorio para los tres roles). Tomar no lleva body.
  */
 export type TransicionBody = { pagoDirectoVendedor: boolean } | { montoTransferencia: number } | { motivo: string }
+
+/**
+ * CU-26 (solo ADMIN): pasar el pedido a cualquier estado, con el motivo. `fecha` (YYYY-MM-DD) solo
+ * con ENTREGADO: el día de la entrega (sin ella, ahora); en un pedido ya entregado, corrige esa fecha.
+ */
+export interface CambioEstadoBody {
+  estado: Estado
+  motivo: string
+  fecha?: string
+}
 
 /** Traduce los filtros de UI (días calendario) al contrato de la API (ISO con offset, [desde, hasta)). */
 export function toListQuery({ desde, hasta, ...rest }: PedidoFiltros) {
@@ -34,6 +44,7 @@ export const pedidosApi = {
   resumenDeliverys: () => apiFetch<ResumenDeliverys>('/pedidos/resumen-deliverys'),
   rendicion: (body: RendicionBody) => apiFetch<{ actualizados: number }>('/pedidos/rendicion', { method: 'POST', body }),
   asignar: (id: string, repartidorId: string | null) => apiFetch<Pedido>(`/pedidos/${id}/asignar`, { method: 'POST', body: { repartidorId } }),
+  cambiarEstado: (id: string, body: CambioEstadoBody) => apiFetch<Pedido>(`/pedidos/${id}/estado`, { method: 'POST', body }),
 }
 
 /** Carga en curso (Iniciado asignado + Tomado) por delivery y por zona (CU-14). */
@@ -107,12 +118,20 @@ function useRefrescarCatalogo() {
     ])
 }
 
+/**
+ * Desde CU-26 el admin puede cambiar un pedido entregado, y eso deshace su rendición o su liquidación:
+ * cualquier cambio de pedido refresca también el reporte de saldos. Es la clave `saldosKeys.all`,
+ * escrita acá para no importar saldos (que ya importa pedidos).
+ */
+const SALDOS = ['saldos'] as const
+
 function useSyncPedido() {
   const queryClient = useQueryClient()
   const refrescarCatalogo = useRefrescarCatalogo()
   return (pedido: Pedido) => {
     queryClient.setQueryData(pedidoKeys.detail(pedido._id), pedido)
     if (pedido.productos.some((producto) => producto.catalogoId)) void refrescarCatalogo()
+    void queryClient.invalidateQueries({ queryKey: SALDOS })
     return queryClient.invalidateQueries({ queryKey: pedidoKeys.lists })
   }
 }
@@ -145,6 +164,25 @@ export function useAsignarPedido() {
     mutationFn: ({ id, repartidorId }: { id: string; repartidorId: string | null }) => pedidosApi.asignar(id, repartidorId),
     onSuccess: sync,
     onError: (_error, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: pedidoKeys.lists })
+      void queryClient.invalidateQueries({ queryKey: pedidoKeys.detail(id) })
+    },
+  })
+}
+
+/**
+ * CU-26: el admin pasa el pedido a otro estado. Mueve stock (cancelar lo devuelve, reactivar lo
+ * vuelve a tomar), así que en un error también se refresca el catálogo: un 409 puede ser falta de stock.
+ */
+export function useCambiarEstado() {
+  const sync = useSyncPedido()
+  const refrescarCatalogo = useRefrescarCatalogo()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: CambioEstadoBody }) => pedidosApi.cambiarEstado(id, body),
+    onSuccess: sync,
+    onError: (_error, { id }) => {
+      void refrescarCatalogo()
       void queryClient.invalidateQueries({ queryKey: pedidoKeys.lists })
       void queryClient.invalidateQueries({ queryKey: pedidoKeys.detail(id) })
     },

@@ -7,13 +7,15 @@ import { accionesDisponibles } from '../permisos'
 import type { Pedido } from '../types'
 import { useAccionPedido } from '../useAccionPedido'
 import { AsignarDeliveryDialog } from './AsignarDeliveryDialog'
+import { CambiarEstadoDialog } from './CambiarEstadoDialog'
 
 export function AccionesPedido({ pedido, usuario, editarPath }: { pedido: Pedido; usuario: Usuario; editarPath?: string }) {
   const { pedir, dialogo } = useAccionPedido()
   const puede = accionesDisponibles(pedido, usuario)
   const [asignando, setAsignando] = useState(false)
+  const [cambiandoEstado, setCambiandoEstado] = useState(false)
   const repartidores = useUsuariosPorRol('REPARTIDOR', puede.asignar)
-  if (!puede.editar && !puede.cancelar && !puede.tomar && !puede.entregar && !puede.asignar) return null
+  if (!puede.editar && !puede.cancelar && !puede.tomar && !puede.entregar && !puede.asignar && !puede.cambiarEstado) return null
 
   return (
     <>
@@ -37,12 +39,18 @@ export function AccionesPedido({ pedido, usuario, editarPath }: { pedido: Pedido
           Editar pedido
         </ButtonLink>
       )}
+      {puede.cambiarEstado && (
+        <Button block variant="secondary" onClick={() => setCambiandoEstado(true)}>
+          Cambiar estado
+        </Button>
+      )}
       {puede.cancelar && (
         <Button block variant="danger" onClick={() => pedir(pedido, 'cancelar')}>
           Cancelar pedido
         </Button>
       )}
       {dialogo}
+      {cambiandoEstado && <CambiarEstadoDialog pedido={pedido} onClose={() => setCambiandoEstado(false)} />}
       {asignando && <AsignarDeliveryDialog pedido={pedido} repartidores={repartidores.data ?? []} onClose={() => setAsignando(false)} />}
     </>
   )

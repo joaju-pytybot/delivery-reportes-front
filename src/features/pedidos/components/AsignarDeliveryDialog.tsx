@@ -6,9 +6,18 @@ import { Icon } from '@/components/ui/Icon'
 import { useToast } from '@/components/ui/useToast'
 import type { Usuario } from '@/features/usuarios/types'
 import { ApiError, getErrorMessage } from '@/lib/api/client'
+import { formatFecha, formatGs } from '@/lib/format'
 import { useAsignarPedido } from '../api'
 import { codigoPedido } from '../numero'
-import type { Pedido } from '../types'
+import type { Estado, Pedido } from '../types'
+
+/** Cómo describir al delivery actual según en qué quedó el pedido. */
+const situacion: Record<Estado, string> = {
+  INICIADO: ' (asignado, todavía sin retirar)',
+  TOMADO: ' (ya lo tomó)',
+  ENTREGADO: ' (lo entregó)',
+  CANCELADO: ' (el pedido está cancelado)',
+}
 
 interface Props {
   pedido: Pedido
@@ -17,12 +26,18 @@ interface Props {
   onClose: () => void
 }
 
-/** CU-12: el admin asigna, cambia o libera el delivery de un pedido INICIADO o TOMADO. */
+/**
+ * CU-12/26: el admin asigna, cambia o libera el delivery, en cualquier estado. Un pedido entregado no
+ * puede quedar sin delivery, y pasarlo a otro deshace su rendición: ahora le debe el cobro el nuevo.
+ */
 export function AsignarDeliveryDialog({ pedido, repartidores, onClose }: Props) {
   const toast = useToast()
   const asignar = useAsignarPedido()
   const [elegido, setElegido] = useState(pedido.repartidorId ?? '')
   const tomado = pedido.estado === 'TOMADO'
+  const entregado = pedido.estado === 'ENTREGADO'
+  const cambia = elegido !== (pedido.repartidorId ?? '')
+  const nuevo = repartidores.find((usuario) => usuario._id === elegido)
   const opciones = repartidores.filter((usuario) => usuario.activo || usuario._id === pedido.repartidorId)
   const actual = repartidores.find((usuario) => usuario._id === pedido.repartidorId)
 
@@ -60,7 +75,7 @@ export function AsignarDeliveryDialog({ pedido, repartidores, onClose }: Props) 
       title={`${pedido.repartidorId ? 'Cambiar' : 'Asignar'} delivery · ${codigoPedido(pedido)}`}
       description={
         actual
-          ? `Hoy lo tiene ${actual.nombre}${tomado ? ' (ya lo tomó)' : ' (asignado, todavía sin retirar)'}.`
+          ? `Hoy lo tiene ${actual.nombre}${situacion[pedido.estado]}.`
           : 'Elegí quién lleva este pedido. Solo ese delivery lo va a ver y lo toma al retirarlo.'
       }
       footer={
@@ -68,7 +83,7 @@ export function AsignarDeliveryDialog({ pedido, repartidores, onClose }: Props) 
           <Button variant="secondary" onClick={onClose} disabled={asignar.isPending}>
             Volver
           </Button>
-          <Button onClick={confirmar} loading={asignar.isPending}>
+          <Button onClick={confirmar} loading={asignar.isPending} disabled={entregado && !elegido}>
             Guardar
           </Button>
         </>
@@ -78,7 +93,7 @@ export function AsignarDeliveryDialog({ pedido, repartidores, onClose }: Props) 
         <Field label="Delivery">
           {(a11y) => (
             <Select {...a11y} value={elegido} onChange={(event) => setElegido(event.target.value)} disabled={asignar.isPending}>
-              <option value="">Sin asignar</option>
+              {(!entregado || !pedido.repartidorId) && <option value="">{entregado ? 'Elegí un delivery' : 'Sin asignar'}</option>}
               {opciones.map((usuario) => (
                 <option key={usuario._id} value={usuario._id}>
                   {usuario.nombre}
@@ -88,6 +103,14 @@ export function AsignarDeliveryDialog({ pedido, repartidores, onClose }: Props) 
             </Select>
           )}
         </Field>
+        {entregado && cambia && nuevo && (pedido.rendidoAt || pedido.montoTotal > 0) && (
+          <p className="flex items-start gap-2 rounded-xl bg-cafe-50 px-3 py-2.5 text-sm text-cafe">
+            <Icon name="alert" className="mt-0.5 size-4 shrink-0" />
+            {pedido.rendidoAt
+              ? `Ya se rindió el ${formatFecha(pedido.rendidoAt)}: la rendición se deshace y ${nuevo.nombre} pasa a deber lo que se cobró (${formatGs(pedido.montoTotal)}).`
+              : `${nuevo.nombre} pasa a deber lo que se cobró (${formatGs(pedido.montoTotal)}) en su rendición.`}
+          </p>
+        )}
         {tomado && (
           <p className="flex items-start gap-2 rounded-xl bg-cafe-50 px-3 py-2.5 text-sm text-cafe">
             <Icon name="alert" className="mt-0.5 size-4 shrink-0" />
