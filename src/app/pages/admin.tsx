@@ -9,6 +9,8 @@ import { CatalogoAdminPage } from '@/features/catalogo/pages/CatalogoAdminPage'
 import { NuevoProductoGeneralPage } from '@/features/catalogo/pages/NuevoProductoGeneralPage'
 import { ProductoGeneralPage } from '@/features/catalogo/pages/ProductoGeneralPage'
 import { ProductosPage } from '@/features/productos/ProductosPage'
+import { AdminSaldoVendedorPage } from '@/features/saldos/AdminSaldoVendedorPage'
+import { SaldosPage } from '@/features/saldos/SaldosPage'
 
 /** Páginas del administrador (chunk lazy). */
 export const AdminPedidos = AdminPedidosPage
@@ -22,3 +24,5 @@ export const Catalogo = CatalogoAdminPage
 export const NuevoProductoCatalogo = NuevoProductoGeneralPage
 export const DetalleProductoCatalogo = () => <ProductoGeneralPage basePath="/admin/catalogo" />
 export const Usuarios = UsuariosPage
+export const Saldos = SaldosPage
+export const SaldoVendedor = AdminSaldoVendedorPage

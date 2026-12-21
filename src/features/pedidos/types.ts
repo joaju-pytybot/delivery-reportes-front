@@ -147,6 +147,8 @@ export interface PedidoFiltros {
   repartidorId?: string
   /** Solo ADMIN (CU-18): entregados ya rendidos (true) o pendientes de rendir (false). */
   rendido?: boolean
+  /** CU-23: entregados con el saldo ya liquidado al vendedor (true) o pendiente (false). */
+  liquidado?: boolean
   pagina?: number
   limite?: number
 }

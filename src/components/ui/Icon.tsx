@@ -22,6 +22,7 @@ const paths = {
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
   tag: 'M3 12V4h8l9 9-8 8zM7.5 8.5h.01',
   edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
+  wallet: 'M3 7h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3 7V6a2 2 0 0 1 2-2h11v3M16 13.5h.01',
 } as const
 
 export type IconName = keyof typeof paths
