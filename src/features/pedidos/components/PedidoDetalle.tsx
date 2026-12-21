@@ -8,6 +8,7 @@ import { ganancia } from '../form'
 import type { Pedido, Ubicacion } from '../types'
 import { enlaceMapa, textoUbicacion } from '../ubicacion'
 import { EstadoBadge } from './EstadoBadge'
+import { MotivoCancelacion } from './MotivoCancelacion'
 
 /** Abre la ubicación: el link de Maps tal cual, o una búsqueda por coordenadas/dirección. */
 export function UbicacionLink({ ubicacion }: { ubicacion: Ubicacion }) {
@@ -150,7 +151,12 @@ export function PedidoDetalle({ pedido, acciones, extra }: { pedido: Pedido; acc
             <Hito label="Fecha del pedido" valor={formatFecha(pedido.fechaPedido)} hecho />
             <Hito label="Creado" valor={formatFechaHora(pedido.createdAt)} hecho />
             {pedido.estado === 'CANCELADO' ? (
-              <Hito label="Cancelado" valor={formatFechaHora(pedido.canceladoAt)} hecho cancelado />
+              <>
+                <Hito label="Cancelado" valor={formatFechaHora(pedido.canceladoAt)} hecho cancelado />
+                <li>
+                  <MotivoCancelacion pedido={pedido} />
+                </li>
+              </>
             ) : (
               <>
                 <Hito label="Tomado" valor={formatFechaHora(pedido.tomadoAt)} hecho={Boolean(pedido.tomadoAt)} />

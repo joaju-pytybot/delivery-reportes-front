@@ -202,30 +202,37 @@ describe('delivery toma un pedido (CU-07)', () => {
   })
 })
 
-describe('reporte mensual (CU-05)', () => {
-  it('muestra un mensaje claro ante un 413', async () => {
+describe('reporte por rango de fechas (CU-05)', () => {
+  it('envía desde/hasta (sin año ni mes) y muestra un mensaje claro ante un 413', async () => {
+    let params: URLSearchParams | null = null
     server.use(
       http.get(`${API}/reportes/mensual`, ({ request }) => {
-        const params = new URL(request.url).searchParams
-        expect(params.get('anio')).toMatch(/^\d{4}$/)
-        expect(params.get('mes')).toMatch(/^\d{1,2}$/)
+        params = new URL(request.url).searchParams
         return HttpResponse.json({ error: 'Reporte demasiado grande' }, { status: 413 })
       }),
     )
     const { user } = renderApp('/reportes', { usuario: makeUsuario('VENDEDOR') })
     await user.click(await screen.findByRole('button', { name: /Descargar PDF/ }))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/demasiado grande/))
+    const enviados = params as URLSearchParams | null
+    expect(enviados?.get('desde')).toMatch(/^\d{4}-\d{2}-01$/)
+    expect(enviados?.get('hasta')).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(enviados?.get('estados')).toBe('entregado,cerrado,cancelado')
+    expect(enviados?.has('anio')).toBe(false)
+    expect(enviados?.has('mes')).toBe(false)
   })
 
-  it('descarga el Excel con formato=xlsx (CU-16)', async () => {
-    let formato: string | null = null
+  it('filtra por estados y zona, y descarga el Excel con formato=xlsx (CU-16)', async () => {
+    const zona = makeZona({ _id: '6737b000c2b4e8a1d4f00010', nombre: 'Luque' })
+    let params: URLSearchParams | null = null
     server.use(
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([zona]))),
       http.get(`${API}/reportes/mensual`, ({ request }) => {
-        formato = new URL(request.url).searchParams.get('formato')
+        params = new URL(request.url).searchParams
         return new HttpResponse('xlsx', {
           headers: {
             'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition': 'attachment; filename="reporte-mensual-2026-11.xlsx"',
+            'Content-Disposition': 'attachment; filename="reporte-2026-11-01_2026-11-30.xlsx"',
           },
         })
       }),
@@ -234,9 +241,38 @@ describe('reporte mensual (CU-05)', () => {
     URL.createObjectURL = vi.fn(() => 'blob:reporte')
     URL.revokeObjectURL = vi.fn()
     const { user } = renderApp('/reportes', { usuario: makeUsuario('VENDEDOR') })
-    await user.click(await screen.findByRole('button', { name: /Descargar Excel/ }))
-    expect(await screen.findByText('Descargado reporte-mensual-2026-11.xlsx')).toBeInTheDocument()
-    expect(formato).toBe('xlsx')
+    await user.clear(await screen.findByLabelText('Desde'))
+    await user.type(screen.getByLabelText('Desde'), '2026-11-01')
+    await user.clear(screen.getByLabelText('Hasta'))
+    await user.type(screen.getByLabelText('Hasta'), '2026-11-30')
+    await user.click(screen.getByRole('checkbox', { name: 'Pendientes' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Cancelados' }))
+    await screen.findByRole('option', { name: 'Luque' })
+    await user.selectOptions(screen.getByLabelText(/Zona/), 'Luque')
+    await user.click(screen.getByRole('button', { name: /Descargar Excel/ }))
+
+    expect(await screen.findByText('Descargado reporte-2026-11-01_2026-11-30.xlsx')).toBeInTheDocument()
+    const enviados = params as URLSearchParams | null
+    expect(enviados?.get('desde')).toBe('2026-11-01')
+    expect(enviados?.get('hasta')).toBe('2026-11-30')
+    expect(enviados?.get('estados')).toBe('pendiente,entregado,cerrado')
+    expect(enviados?.get('zonaId')).toBe(zona._id)
+    expect(enviados?.get('formato')).toBe('xlsx')
+  })
+
+  it('no deja descargar sin estados ni con el rango invertido', async () => {
+    const { user } = renderApp('/reportes', { usuario: makeUsuario('VENDEDOR') })
+    for (const nombre of ['Entregados (falta rendir)', 'Cerrados (rendidos)', 'Cancelados']) {
+      await user.click(await screen.findByRole('checkbox', { name: nombre }))
+    }
+    expect(screen.getByText('Elegí al menos un estado.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Descargar PDF/ })).toBeDisabled()
+
+    await user.click(screen.getByRole('checkbox', { name: 'Cancelados' }))
+    await user.clear(screen.getByLabelText('Desde'))
+    await user.type(screen.getByLabelText('Desde'), '2099-01-01')
+    expect(screen.getByText('"Desde" no puede ser posterior a "Hasta".')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Descargar Excel/ })).toBeDisabled()
   })
 })
 
@@ -354,11 +390,13 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
   it('el delivery cancela un pedido que tomó (el cliente no atiende)', async () => {
     const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id, numero: 72 })
     let cancelado = false
+    let body: unknown
     server.use(
       http.get(`${API}/pedidos`, () => HttpResponse.json(paginated(cancelado ? [] : [tomado]))),
-      http.post(`${API}/pedidos/:id/cancelar`, () => {
+      http.post(`${API}/pedidos/:id/cancelar`, async ({ request }) => {
+        body = await request.json()
         cancelado = true
-        return HttpResponse.json({ ...tomado, estado: 'CANCELADO', canceladoAt: '2026-11-15T23:00:00.000Z' })
+        return HttpResponse.json({ ...tomado, estado: 'CANCELADO', canceladoAt: '2026-11-15T23:00:00.000Z', motivoCancelacion: 'El cliente no atiende' })
       }),
     )
     const { user } = renderApp('/entregas?tab=pendientes', { usuario: delivery })
@@ -367,10 +405,34 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('¿Cancelar el pedido #72?')).toBeInTheDocument()
     expect(within(dialog).getByText(/coordiná con el vendedor para devolverlo/)).toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: 'Cancelar pedido' }))
+    const confirmar = within(dialog).getByRole('button', { name: 'Cancelar pedido' })
+    // CU-25: sin motivo (o solo espacios) no se puede confirmar.
+    expect(confirmar).toBeDisabled()
+    const motivo = within(dialog).getByLabelText('Motivo')
+    await user.type(motivo, '   ')
+    expect(confirmar).toBeDisabled()
+    await user.type(motivo, 'El cliente no atiende ')
+    expect(within(dialog).getByText(/25\/500/)).toBeInTheDocument()
+    await user.click(confirmar)
 
     expect(await screen.findByText('Pedido #72 cancelado.')).toBeInTheDocument()
     expect(cancelado).toBe(true)
+    expect(body).toEqual({ motivo: 'El cliente no atiende' })
+  })
+
+  it('el detalle de un cancelado muestra el motivo y quién canceló, o "Sin motivo registrado" en los viejos', async () => {
+    const conMotivo = makePedido({ estado: 'CANCELADO', canceladoAt: '2026-11-15T23:00:00.000Z', motivoCancelacion: 'El cliente no atiende', canceladoPor: delivery._id, canceladoPorNombre: 'Juan Delivery' })
+    server.use(http.get(`${API}/pedidos/:id`, () => HttpResponse.json(conMotivo)))
+    const vista = renderApp(`/pedidos/${conMotivo._id}`, { usuario: makeUsuario('VENDEDOR') })
+    expect(await screen.findByText('El cliente no atiende')).toBeInTheDocument()
+    expect(screen.getByText('Canceló: Juan Delivery')).toBeInTheDocument()
+    vista.unmount()
+
+    const viejo = makePedido({ estado: 'CANCELADO', canceladoAt: '2026-11-15T23:00:00.000Z', motivoCancelacion: '', canceladoPor: null })
+    server.use(http.get(`${API}/pedidos/:id`, () => HttpResponse.json(viejo)))
+    renderApp(`/pedidos/${viejo._id}`, { usuario: makeUsuario('VENDEDOR') })
+    expect(await screen.findByText('Sin motivo registrado')).toBeInTheDocument()
+    expect(screen.queryByText(/Canceló:/)).not.toBeInTheDocument()
   })
 
   it('el detalle de un pedido entregado muestra cómo se cobró, al vendedor y al delivery', async () => {

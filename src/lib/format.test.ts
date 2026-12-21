@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { finDiaExclusivoISO, formatGs, inicioDiaISO, mesActual, parseEntero, toISODate } from './format'
+import { finDiaExclusivoISO, formatGs, inicioDiaISO, inicioMes, parseEntero, toISODate } from './format'
 
 describe('formatGs', () => {
   it('usa punto como separador de miles, también con 4 dígitos', () => {
@@ -36,6 +36,6 @@ describe('fechas en hora de Paraguay', () => {
   it('calcula la fecha calendario en America/Asuncion, no en UTC', () => {
     // 02:00 UTC del 15 = 23:00 del 14 en Paraguay.
     expect(toISODate('2026-11-15T02:00:00.000Z')).toBe('2026-11-14')
-    expect(mesActual(new Date('2026-12-01T01:00:00.000Z'))).toEqual({ anio: 2026, mes: 11 })
+    expect(inicioMes(toISODate('2026-12-01T01:00:00.000Z'))).toBe('2026-11-01')
   })
 })

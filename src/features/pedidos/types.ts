@@ -74,6 +74,11 @@ export interface Pedido {
   tomadoAt: string | null
   entregadoAt: string | null
   canceladoAt: string | null
+  /** CU-25: por qué se canceló. Los cancelados antes de este cambio llegan con "". */
+  motivoCancelacion?: string
+  /** Quién canceló (id y nombre); null o ausente en los cancelados viejos. */
+  canceladoPor?: string | null
+  canceladoPorNombre?: string
   /** Cuándo el delivery rindió lo que cobró (CU-18); null mientras está pendiente. */
   rendidoAt?: string | null
   rendidoPor?: string | null
