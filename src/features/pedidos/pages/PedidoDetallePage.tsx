@@ -53,6 +53,7 @@ export function PedidoDetallePage({ basePath, backLabel }: Props) {
       <PageHeader title={pedido.nombreCliente} description={`Pedido ${codigoPedido(pedido)} · ${pedido.zonaNombre}`} />
       <PedidoDetalle
         pedido={pedido}
+        esAdmin={esAdmin}
         acciones={<AccionesPedido pedido={pedido} usuario={usuario} editarPath={`${basePath}/${pedido._id}/editar`} />}
         extra={
           <>

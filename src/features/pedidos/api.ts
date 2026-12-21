@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { catalogoKeys } from '@/features/catalogo/api'
 import { apiFetch } from '@/lib/api/client'
 import { finDiaExclusivoISO, inicioDiaISO } from '@/lib/format'
 import type { Paginated } from '@/lib/types'
@@ -93,22 +94,47 @@ export function usePedido(id: string) {
   return useQuery({ queryKey: pedidoKeys.detail(id), queryFn: () => pedidosApi.get(id) })
 }
 
+/**
+ * Crear, editar y cancelar mueven el stock del catálogo general (CU-22): se refresca lo que se
+ * esté mostrando de él. En un 409 de stock también, porque alguien vendió esas unidades.
+ */
+function useRefrescarCatalogo() {
+  const queryClient = useQueryClient()
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: catalogoKeys.lists }),
+      queryClient.invalidateQueries({ queryKey: catalogoKeys.details }),
+    ])
+}
+
 function useSyncPedido() {
   const queryClient = useQueryClient()
+  const refrescarCatalogo = useRefrescarCatalogo()
   return (pedido: Pedido) => {
     queryClient.setQueryData(pedidoKeys.detail(pedido._id), pedido)
+    if (pedido.productos.some((producto) => producto.catalogoId)) void refrescarCatalogo()
     return queryClient.invalidateQueries({ queryKey: pedidoKeys.lists })
   }
 }
 
 export function useCrearPedido() {
   const sync = useSyncPedido()
-  return useMutation({ mutationFn: pedidosApi.create, onSuccess: sync })
+  const refrescarCatalogo = useRefrescarCatalogo()
+  return useMutation({ mutationFn: pedidosApi.create, onSuccess: sync, onError: () => void refrescarCatalogo() })
 }
 
 export function useActualizarPedido(id: string) {
   const sync = useSyncPedido()
-  return useMutation({ mutationFn: (payload: UpdatePedidoPayload) => pedidosApi.update(id, payload), onSuccess: sync })
+  const refrescarCatalogo = useRefrescarCatalogo()
+  return useMutation({
+    mutationFn: (payload: UpdatePedidoPayload) => pedidosApi.update(id, payload),
+    // Al editar se puede haber quitado la última línea del catálogo: se refresca siempre que se tocaron productos.
+    onSuccess: (pedido, payload) => {
+      if (payload.productos) void refrescarCatalogo()
+      return sync(pedido)
+    },
+    onError: () => void refrescarCatalogo(),
+  })
 }
 
 /** CU-12: el 409 significa que el pedido cambió (entregado, cancelado o reasignado en paralelo). */

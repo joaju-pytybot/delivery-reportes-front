@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { Button } from '@/components/ui/Button'
+import { Button, ButtonLink } from '@/components/ui/Button'
 import { Badge, CardSection, DataList, ErrorState, PageHeader } from '@/components/ui/Card'
 import { cn } from '@/components/ui/cn'
 import { ConfirmDialog, Dialog } from '@/components/ui/Dialog'
@@ -56,7 +56,15 @@ export function ProductoGeneralPage({ basePath }: { basePath: string }) {
           </span>
         }
         description={producto.stockTotal === 0 ? 'Sin stock' : `${formatNumero(producto.stockTotal)} ${producto.stockTotal === 1 ? 'unidad' : 'unidades'} en stock`}
-        actions={esAdmin ? <AccionesAdmin producto={producto} /> : undefined}
+        actions={
+          esAdmin ? (
+            <AccionesAdmin producto={producto} />
+          ) : producto.stockTotal > 0 ? (
+            <ButtonLink to={`/pedidos/nuevo?catalogo=${producto._id}`}>
+              <Icon name="plus" className="size-4" /> Vender
+            </ButtonLink>
+          ) : undefined
+        }
       />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">

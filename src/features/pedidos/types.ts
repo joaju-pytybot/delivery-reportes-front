@@ -25,9 +25,23 @@ export interface Producto {
   precioUnitario: number
   /** Vínculo al catálogo del vendedor (CU-15). */
   productoId?: string
-  /** Costo de compra del vendedor; el delivery nunca lo recibe. */
+  /** Costo de compra del vendedor; el delivery nunca lo recibe. En el catálogo general es el precio a vendedores. */
   costoUnitario?: number
+  /** Catálogo general (CU-22): siempre juntos y nunca con productoId. Hay que reenviarlos al editar. */
+  catalogoId?: string
+  varianteId?: string
+  /** Proveedor de la línea del catálogo general; no llega al delivery. */
+  proveedorId?: string | null
+  /** Solo ADMIN: lo que le costó a la empresa, fijado al momento de la venta. */
+  costoCompraUnitario?: number
 }
+
+/**
+ * Línea que se envía al crear o editar. En las del catálogo general no va `nombre`: lo pone el
+ * servidor junto con el costo y el proveedor (lo que se envíe de eso se ignora).
+ */
+export type ProductoPayload = Pick<Producto, 'cantidad' | 'precioUnitario'> &
+  ({ nombre: string; productoId?: string; costoUnitario?: number } | { catalogoId: string; varianteId: string })
 
 /** Boleta de depósito de la transportadora (CU-17), guardada en R2 y leída con URL firmada. */
 export interface Boleta {
@@ -65,6 +79,10 @@ export interface Pedido {
   montoARendir: number
   /** Σ cantidad × costoUnitario; null sin costos cargados. No viene para el delivery. */
   totalCosto?: number | null
+  /** Parte de totalCosto que se le debe a la empresa por el catálogo general. No viene para el delivery. */
+  totalCostoCatalogo?: number
+  /** Solo ADMIN: Σ cantidad × (costoUnitario − costoCompraUnitario) del catálogo general; null sin precio de compra. Puede ser negativa. */
+  gananciaEmpresa?: number | null
   /** El cliente le pagó todo al vendedor (CU-11): el delivery no cobra. */
   pagoDirectoVendedor?: boolean
   /** Pago mixto: lo que el cliente le transfirió al vendedor; el delivery cobra el resto (montoTotal). */
@@ -82,6 +100,9 @@ export interface Pedido {
   /** Cuándo el delivery rindió lo que cobró (CU-18); null mientras está pendiente. */
   rendidoAt?: string | null
   rendidoPor?: string | null
+  /** CU-23: cuándo se le liquidó el saldo al vendedor; null mientras está pendiente. No viene para el delivery. */
+  liquidadoAt?: string | null
+  liquidadoPor?: string | null
   /** null (o ausente en pedidos viejos) mientras no se subió. */
   boleta?: Boleta | null
   createdAt: string
@@ -97,7 +118,7 @@ export interface CreatePedidoPayload {
   contactoCliente: string
   ubicacionRetiro: Ubicacion
   ubicacionEntrega: Ubicacion
-  productos: Producto[]
+  productos: ProductoPayload[]
   observaciones?: string
   /** Todo por transferencia al vendedor, o `montoTransferencia` en un pago mixto: nunca los dos. */
   pagoDirectoVendedor?: boolean

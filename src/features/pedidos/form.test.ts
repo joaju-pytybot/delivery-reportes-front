@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makePedido } from '@/test/fixtures'
-import { calcularMontos, ganancia, pedidoFormDefaults, pedidoFormSchema, pedidoToForm, toCreatePayload, toUpdatePayload, type PedidoFormValues } from './form'
+import { calcularMontos, ganancia, lineaCatalogo, pedidoFormDefaults, pedidoFormSchema, pedidoToForm, toCreatePayload, toUpdatePayload, type PedidoFormValues } from './form'
 
 type Fila = PedidoFormValues['productos'][number]
 const fila = (nombre: string, cantidad: number, precioUnitario: number, extra: Partial<Fila> = {}): Fila => ({
@@ -9,6 +9,9 @@ const fila = (nombre: string, cantidad: number, precioUnitario: number, extra: P
   precioUnitario,
   productoId: '',
   costoUnitario: Number.NaN,
+  catalogoId: '',
+  varianteId: '',
+  stockDisponible: Number.NaN,
   ...extra,
 })
 
@@ -211,5 +214,47 @@ describe('calcularMontos', () => {
 
   it('ignora filas incompletas mientras se escribe', () => {
     expect(calcularMontos([{ cantidad: 2, precioUnitario: Number.NaN }], 25000).montoARendir).toBe(-25000)
+  })
+})
+
+describe('productos del catálogo general (CU-22)', () => {
+  const producto = { _id: '6767d000c2b4e8a1d4f00001', nombre: 'Remera', precioProveedor: 40000, precioSugerido: 90000 }
+  const variante = { _id: '6767d000c2b4e8a1d4f00002', nombre: 'Rojo / M', stock: 3 }
+
+  it('arranca en el precio sugerido, con el precio a vendedores como costo y el nombre armado como el servidor', () => {
+    expect(lineaCatalogo(producto, variante, 2)).toMatchObject({ nombre: 'Remera - Rojo / M', cantidad: 2, precioUnitario: 90000, costoUnitario: 40000, stockDisponible: 3 })
+    expect(lineaCatalogo(producto, { ...variante, nombre: 'Único' }).nombre).toBe('Remera')
+  })
+
+  it('al crear manda catalogoId y varianteId, sin nombre ni costo', () => {
+    const payload = toCreatePayload(valoresValidos({ productos: [lineaCatalogo(producto, variante, 2), fila('Gorra', 1, 29000)] }))
+    expect(payload.productos).toEqual([
+      { catalogoId: producto._id, varianteId: variante._id, cantidad: 2, precioUnitario: 90000 },
+      { nombre: 'Gorra', cantidad: 1, precioUnitario: 29000 },
+    ])
+  })
+
+  it('no deja pedir más de lo que hay en stock, y acepta nombres largos del catálogo', () => {
+    const errores = (linea: Fila) => pedidoFormSchema.safeParse(valoresValidos({ productos: [linea] })).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? []
+    expect(errores(lineaCatalogo(producto, variante, 4))).toEqual(['productos.0.cantidad: Quedan 3'])
+    expect(errores({ ...lineaCatalogo(producto, variante), nombre: 'x'.repeat(230) })).toEqual([])
+  })
+
+  it('al editar conserva catalogoId y varianteId de las líneas que ya los tenían', () => {
+    const pedido = makePedido({
+      productos: [
+        { nombre: 'Remera - Rojo / M', cantidad: 2, precioUnitario: 90000, costoUnitario: 40000, catalogoId: producto._id, varianteId: variante._id },
+        { nombre: 'Gorra', cantidad: 1, precioUnitario: 29000 },
+      ],
+    })
+    const original = pedidoToForm(pedido)
+    // Sin tocar productos no se reenvían (y no se mueve stock).
+    expect(toUpdatePayload({ ...original, observaciones: 'Portón azul' }, original)).toEqual({ observaciones: 'Portón azul' })
+
+    const editado = { ...original, productos: original.productos.map((item, index) => (index === 0 ? { ...item, cantidad: 3 } : item)) }
+    expect(toUpdatePayload(editado, original).productos).toEqual([
+      { catalogoId: producto._id, varianteId: variante._id, cantidad: 3, precioUnitario: 90000 },
+      { nombre: 'Gorra', cantidad: 1, precioUnitario: 29000 },
+    ])
   })
 })

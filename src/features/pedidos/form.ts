@@ -1,7 +1,8 @@
 import { z } from 'zod'
+import { VARIANTE_UNICA } from '@/features/catalogo/types'
 import { toISODate } from '@/lib/format'
 import { cobroToPayload, errorTransferencia, metodoCobro, transferido, type MetodoCobro } from './cobro'
-import type { CreatePedidoPayload, Pedido, Producto, Ubicacion, UpdatePedidoPayload } from './types'
+import type { CreatePedidoPayload, Pedido, Producto, ProductoPayload, Ubicacion, UpdatePedidoPayload } from './types'
 import { normalizarEntrega, UBICACION_RETIRO } from './ubicacion'
 
 const requerido = (max: number, campo = 'Este campo') =>
@@ -48,14 +49,30 @@ export const pedidoFormSchema = z.object({
   ubicacionEntrega: entregaSchema,
   productos: z
     .array(
-      z.object({
-        nombre: requerido(150, 'El producto'),
-        cantidad: entero(1, 10_000, 'una cantidad'),
-        precioUnitario: entero(0, 1_000_000_000, 'un precio'),
-        /** Producto del catálogo del vendedor ('' = escrito a mano). */
-        productoId: z.string(),
-        costoUnitario: costoOpcional,
-      }),
+      z
+        .object({
+          // En las líneas del catálogo general el nombre lo pone el servidor ("Remera - Rojo / M", hasta 233).
+          nombre: z.string(),
+          cantidad: entero(1, 10_000, 'una cantidad'),
+          precioUnitario: entero(0, 1_000_000_000, 'un precio'),
+          /** Producto del catálogo del vendedor ('' = escrito a mano). */
+          productoId: z.string(),
+          costoUnitario: costoOpcional,
+          /** Catálogo general (CU-22): producto y variante, siempre juntos ('' = no es del catálogo). */
+          catalogoId: z.string(),
+          varianteId: z.string(),
+          /** Solo para avisar en el front cuántas quedan al elegirla (NaN = no se sabe, p. ej. al editar). */
+          stockDisponible: z.custom<number>((value) => typeof value === 'number'),
+        })
+        .superRefine((item, ctx) => {
+          if (item.catalogoId) {
+            if (Number.isFinite(item.stockDisponible) && item.cantidad > item.stockDisponible)
+              ctx.addIssue({ code: 'custom', path: ['cantidad'], message: item.stockDisponible === 0 ? 'No hay stock' : `Quedan ${item.stockDisponible}` })
+            return
+          }
+          const nombre = requerido(150, 'El producto').safeParse(item.nombre)
+          if (!nombre.success) ctx.addIssue({ code: 'custom', path: ['nombre'], message: nombre.error.issues[0].message })
+        }),
     )
     .min(1, 'Agregá al menos un producto')
     .max(100, 'Máximo 100 productos'),
@@ -77,7 +94,28 @@ type EntregaForm = PedidoFormValues['ubicacionEntrega']
 export const CAMPOS_PEDIDO = Object.keys(pedidoFormSchema.shape)
 
 export function productoVacio(): PedidoFormValues['productos'][number] {
-  return { nombre: '', cantidad: 1, precioUnitario: Number.NaN, productoId: '', costoUnitario: Number.NaN }
+  return { nombre: '', cantidad: 1, precioUnitario: Number.NaN, productoId: '', costoUnitario: Number.NaN, catalogoId: '', varianteId: '', stockDisponible: Number.NaN }
+}
+
+/**
+ * Línea del catálogo general (CU-22): el precio arranca en el sugerido (es libre) y el costo es el
+ * precio a vendedores, solo para la vista previa (el servidor pone el suyo).
+ */
+export function lineaCatalogo(
+  producto: { _id: string; nombre: string; precioProveedor: number; precioSugerido: number | null },
+  variante: { _id: string; nombre: string; stock: number },
+  cantidad = 1,
+): PedidoFormValues['productos'][number] {
+  return {
+    nombre: variante.nombre === VARIANTE_UNICA ? producto.nombre : `${producto.nombre} - ${variante.nombre}`,
+    cantidad,
+    precioUnitario: producto.precioSugerido ?? Number.NaN,
+    productoId: '',
+    costoUnitario: producto.precioProveedor,
+    catalogoId: producto._id,
+    varianteId: variante._id,
+    stockDisponible: variante.stock,
+  }
 }
 
 export function pedidoFormDefaults(): PedidoFormValues {
@@ -103,12 +141,17 @@ export function pedidoToForm(pedido: Pedido): PedidoFormValues {
     nombreCliente: pedido.nombreCliente,
     contactoCliente: pedido.contactoCliente,
     ubicacionEntrega: { direccion: pedido.ubicacionEntrega.direccion },
-    productos: pedido.productos.map(({ nombre, cantidad, precioUnitario, productoId, costoUnitario }) => ({
+    // Las líneas del catálogo general conservan catalogoId y varianteId: si se reenvían sin ellos, el
+    // servidor las toma como escritas a mano y devuelve esas unidades al stock.
+    productos: pedido.productos.map(({ nombre, cantidad, precioUnitario, productoId, costoUnitario, catalogoId, varianteId }) => ({
       nombre,
       cantidad,
       precioUnitario,
       productoId: productoId ?? '',
       costoUnitario: costoUnitario ?? Number.NaN,
+      catalogoId: catalogoId ?? '',
+      varianteId: varianteId ?? '',
+      stockDisponible: Number.NaN,
     })),
     observaciones: pedido.observaciones ?? '',
     metodoCobro: metodoCobro(pedido),
@@ -127,14 +170,19 @@ export function entregaToPayload({ direccion }: EntregaForm): Ubicacion {
   return normalizada.coordenadas ? { direccion: normalizada.direccion, coordenadas: normalizada.coordenadas } : { direccion: normalizada.direccion }
 }
 
-function productosToPayload(productos: PedidoFormValues['productos']): Producto[] {
-  return productos.map(({ nombre, cantidad, precioUnitario, productoId, costoUnitario }) => ({
-    nombre: nombre.trim(),
-    cantidad,
-    precioUnitario,
-    ...(productoId ? { productoId } : {}),
-    ...(Number.isFinite(costoUnitario) ? { costoUnitario } : {}),
-  }))
+function productosToPayload(productos: PedidoFormValues['productos']): ProductoPayload[] {
+  return productos.map(({ nombre, cantidad, precioUnitario, productoId, costoUnitario, catalogoId, varianteId }) =>
+    // Catálogo general: sin nombre ni costo (los pone el servidor) y nunca con productoId.
+    catalogoId && varianteId
+      ? { catalogoId, varianteId, cantidad, precioUnitario }
+      : {
+          nombre: nombre.trim(),
+          cantidad,
+          precioUnitario,
+          ...(productoId ? { productoId } : {}),
+          ...(Number.isFinite(costoUnitario) ? { costoUnitario } : {}),
+        },
+  )
 }
 
 /**
@@ -168,7 +216,10 @@ export function toUpdatePayload(values: PedidoFormValues, original: PedidoFormVa
   if (changed('nombreCliente')) payload.nombreCliente = values.nombreCliente.trim()
   if (changed('contactoCliente')) payload.contactoCliente = values.contactoCliente.trim()
   if (changed('ubicacionEntrega')) payload.ubicacionEntrega = entregaToPayload(values.ubicacionEntrega)
-  if (changed('productos')) payload.productos = productosToPayload(values.productos)
+  // El stock disponible es solo informativo: no cuenta como cambio.
+  const sinStock = (productos: PedidoFormValues['productos']) => JSON.stringify(productos, (key, value) => (key === 'stockDisponible' ? undefined : value))
+  if (sinStock(values.productos) !== sinStock(original.productos))
+    payload.productos = productosToPayload(values.productos)
   if (values.observaciones.trim() !== original.observaciones.trim()) payload.observaciones = values.observaciones.trim()
   const cobroCambio =
     values.metodoCobro !== original.metodoCobro || (values.metodoCobro === 'MIXTO' && values.montoTransferencia !== original.montoTransferencia)
