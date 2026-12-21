@@ -8,6 +8,7 @@ import { ganancia } from '../form'
 import type { Pedido, Ubicacion } from '../types'
 import { enlaceMapa, textoUbicacion } from '../ubicacion'
 import { EstadoBadge } from './EstadoBadge'
+import { HistorialCambios } from './HistorialCambios'
 import { MotivoCancelacion } from './MotivoCancelacion'
 
 /** Abre la ubicación: el link de Maps tal cual, o una búsqueda por coordenadas/dirección. */
@@ -188,6 +189,8 @@ export function PedidoDetalle({
             )}
           </ol>
         </CardSection>
+
+        {esAdmin && pedido.historialCambios?.length ? <HistorialCambios cambios={pedido.historialCambios} /> : null}
       </div>
     </div>
   )

@@ -24,15 +24,16 @@ describe('accionesDisponibles con pedidos asignados (CU-12/13)', () => {
     expect(accionesDisponibles(makePedido(), delivery).tomar).toBe(false)
   })
 
-  it('el admin puede asignar en INICIADO y TOMADO, nunca en ENTREGADO ni CANCELADO', () => {
-    expect(accionesDisponibles(asignado, admin).asignar).toBe(true)
-    expect(accionesDisponibles(makePedido({ estado: 'TOMADO', repartidorId: delivery._id }), admin).asignar).toBe(true)
-    expect(accionesDisponibles(makePedido({ estado: 'ENTREGADO' }), admin).asignar).toBe(false)
-    expect(accionesDisponibles(makePedido({ estado: 'CANCELADO' }), admin).asignar).toBe(false)
-    expect(accionesDisponibles(asignado, vendedor).asignar).toBe(false)
+  it('el admin asigna, edita y cambia el estado en cualquier estado (CU-26); el vendedor no', () => {
+    for (const estado of ['INICIADO', 'TOMADO', 'ENTREGADO', 'CANCELADO'] as const) {
+      const pedido = makePedido({ estado, repartidorId: delivery._id })
+      expect(accionesDisponibles(pedido, admin)).toMatchObject({ asignar: true, editar: true, cambiarEstado: true })
+      expect(accionesDisponibles(pedido, vendedor)).toMatchObject({ asignar: false, cambiarEstado: false })
+    }
+    expect(accionesDisponibles(asignado, delivery)).toMatchObject({ asignar: false, editar: false, cambiarEstado: false })
   })
 
-  it('un pedido tomado ya no se edita', () => {
+  it('el vendedor ya no edita un pedido tomado', () => {
     const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id })
     expect(accionesDisponibles(tomado, vendedor)).toMatchObject({ editar: false, cancelar: false })
     expect(accionesDisponibles(tomado, delivery).entregar).toBe(true)
@@ -53,9 +54,9 @@ describe('el delivery cancela sus pedidos', () => {
     expect(accionesDisponibles(asignado, delivery).editar).toBe(false)
   })
 
-  it('el admin y el vendedor siguen sin poder cancelar un pedido tomado', () => {
+  it('"Cancelar" sigue siendo solo para INICIADO: el admin cancela un tomado con "Cambiar estado"', () => {
     const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id })
-    expect(accionesDisponibles(tomado, admin).cancelar).toBe(false)
+    expect(accionesDisponibles(tomado, admin)).toMatchObject({ cancelar: false, cambiarEstado: true })
     expect(accionesDisponibles(tomado, vendedor).cancelar).toBe(false)
   })
 })
