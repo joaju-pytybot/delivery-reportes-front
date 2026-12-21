@@ -1,0 +1,115 @@
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { Badge, Card, EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
+import { cn } from '@/components/ui/cn'
+import { Field, Input } from '@/components/ui/Field'
+import { Pagination } from '@/components/ui/Pagination'
+import { PageLoader } from '@/components/ui/Spinner'
+import { getErrorMessage } from '@/lib/api/client'
+import { formatNumero } from '@/lib/format'
+import { useDebounced } from '@/lib/useDebounced'
+import { useCatalogo } from '../api'
+import { FotoPortada } from '../components/FotoPortada'
+import { formatPrecio } from '../form'
+import { VARIANTE_UNICA, type ProductoGeneral } from '../types'
+
+/** CU-21: el vendedor ve qué puede vender, a qué costo y con cuánto stock (nunca el precio de compra). */
+export function CatalogoVendedorPage() {
+  const [busqueda, setBusqueda] = useState('')
+  const [pagina, setPagina] = useState(1)
+  const q = useDebounced(busqueda.trim())
+  const query = useCatalogo({ q: q || undefined, pagina, limite: 24 })
+
+  return (
+    <>
+      <PageHeader title="Catálogo" description="Productos de la empresa que podés vender. Tu costo es lo que le pagás a la empresa; el precio al cliente lo ponés vos." />
+
+      <Card className="mb-5 p-4">
+        <Field label="Buscar">
+          {(a11y) => (
+            <Input
+              {...a11y}
+              type="search"
+              placeholder="Nombre del producto"
+              value={busqueda}
+              onChange={(event) => {
+                setBusqueda(event.target.value)
+                setPagina(1)
+              }}
+            />
+          )}
+        </Field>
+      </Card>
+
+      {query.isPending ? (
+        <PageLoader />
+      ) : query.isError ? (
+        <ErrorState message={getErrorMessage(query.error)} onRetry={() => query.refetch()} />
+      ) : query.data.total === 0 ? (
+        <EmptyState
+          title={q ? 'Ningún producto coincide' : 'Todavía no hay productos en el catálogo'}
+          description={q ? undefined : 'Cuando la empresa cargue productos, los vas a ver acá.'}
+        />
+      ) : (
+        <>
+          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {query.data.datos.map((producto) => (
+              <li key={producto._id}>
+                <TarjetaProducto producto={producto} />
+              </li>
+            ))}
+          </ul>
+          <Pagination pagina={query.data.pagina} limite={query.data.limite} total={query.data.total} onChange={setPagina} />
+        </>
+      )}
+    </>
+  )
+}
+
+function TarjetaProducto({ producto }: { producto: ProductoGeneral }) {
+  const soloUnica = producto.variantes.length === 1 && producto.variantes[0].nombre === VARIANTE_UNICA
+  const agotado = producto.stockTotal === 0
+  return (
+    <Card className="group relative flex h-full flex-col overflow-hidden transition-colors hover:border-celeste">
+      <FotoPortada producto={producto} className={cn('aspect-4/3 w-full rounded-none', agotado && 'opacity-60 grayscale')} />
+      <div className="flex flex-1 flex-col gap-3 p-4">
+        <div className="space-y-1">
+          <h2 className="flex items-start justify-between gap-2 font-bold text-tinta">
+            <Link to={`/catalogo/${producto._id}`} className="after:absolute after:inset-0 group-hover:text-azul">
+              {producto.nombre}
+            </Link>
+            {agotado && <Badge className="shrink-0 bg-peligro-50 text-peligro">Sin stock</Badge>}
+          </h2>
+          {producto.descripcion && <p className="line-clamp-2 text-sm text-gris">{producto.descripcion}</p>}
+        </div>
+        <dl className="tabular grid grid-cols-2 gap-2 rounded-xl bg-crema/60 px-3 py-2 text-sm">
+          <div>
+            <dt className="text-xs text-gris">Tu costo</dt>
+            <dd className="font-bold text-tinta">{formatPrecio(producto.precioProveedor)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-gris">Precio sugerido</dt>
+            <dd className="font-bold text-cafe">{formatPrecio(producto.precioSugerido)}</dd>
+          </div>
+        </dl>
+        {soloUnica ? (
+          !agotado && <p className="tabular text-xs text-gris">{formatNumero(producto.stockTotal)} {producto.stockTotal === 1 ? 'disponible' : 'disponibles'}</p>
+        ) : (
+          <ul className="mt-auto flex flex-wrap gap-1.5" aria-label="Variantes">
+            {producto.variantes.map((variante) => (
+              <li
+                key={variante._id}
+                className={cn(
+                  'tabular rounded-full px-2.5 py-1 text-xs font-semibold',
+                  variante.stock === 0 ? 'bg-crema text-gris line-through decoration-gris/50' : 'bg-celeste-50 text-azul',
+                )}
+              >
+                {variante.nombre} · {variante.stock === 0 ? 'agotada' : formatNumero(variante.stock)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Card>
+  )
+}

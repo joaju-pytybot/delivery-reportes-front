@@ -1,3 +1,4 @@
+import type { ProductoGeneral } from '@/features/catalogo/types'
 import type { Pedido } from '@/features/pedidos/types'
 import type { Rol, Usuario } from '@/features/usuarios/types'
 import type { Zona } from '@/features/zonas/api'
@@ -84,4 +85,26 @@ export function makePedido(overrides: Partial<Pedido> = {}): Pedido {
 
 export function paginated<T>(datos: T[]) {
   return { datos, total: datos.length, pagina: 1, limite: 20 }
+}
+
+export function makeProductoGeneral(overrides: Partial<ProductoGeneral> = {}): ProductoGeneral {
+  return {
+    _id: '6767d000c2b4e8a1d4f00001',
+    proveedorId: null,
+    nombre: 'Remera',
+    descripcion: 'Algodón',
+    precioCompra: 25000,
+    precioProveedor: 40000,
+    precioSugerido: 90000,
+    variantes: [
+      { _id: '6767d000c2b4e8a1d4f00002', nombre: 'Rojo / M', stock: 5, activo: true },
+      { _id: '6767d000c2b4e8a1d4f00003', nombre: 'Rojo / L', stock: 0, activo: true },
+    ],
+    fotos: [],
+    activo: true,
+    stockTotal: 5,
+    createdAt: '2026-12-20T14:00:00.000Z',
+    updatedAt: '2026-12-20T14:00:00.000Z',
+    ...overrides,
+  }
 }

@@ -16,7 +16,8 @@ const navPorRol: Record<Rol, NavItem[]> = {
   VENDEDOR: [
     { to: '/pedidos', label: 'Mis pedidos', icon: 'box', end: true },
     { to: '/pedidos/nuevo', label: 'Nuevo', icon: 'plus' },
-    { to: '/productos', label: 'Productos', icon: 'tag' },
+    { to: '/catalogo', label: 'Catálogo', icon: 'store' },
+    { to: '/productos', label: 'Mis productos', icon: 'tag' },
     { to: '/reportes', label: 'Reportes', icon: 'file' },
   ],
   REPARTIDOR: [
@@ -27,6 +28,7 @@ const navPorRol: Record<Rol, NavItem[]> = {
     { to: '/admin/pedidos', label: 'Pedidos', icon: 'box' },
     { to: '/admin/deliverys', label: 'Deliverys', icon: 'truck' },
     { to: '/admin/zonas', label: 'Zonas', icon: 'map' },
+    { to: '/admin/catalogo', label: 'Catálogo', icon: 'store' },
     { to: '/admin/productos', label: 'Productos', icon: 'tag' },
     { to: '/admin/usuarios', label: 'Usuarios', icon: 'users' },
     { to: '/reportes', label: 'Reportes', icon: 'file' },
@@ -46,7 +48,8 @@ export function AppLayout() {
       <header className="sticky top-0 z-30 border-b border-linea bg-white/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4">
           <Brand />
-          <nav aria-label="Principal" className="hidden flex-1 items-center gap-1 md:flex">
+          {/* Con muchas secciones (admin) el menú se desplaza dentro de sí mismo en vez de ensanchar la página. */}
+          <nav aria-label="Principal" className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] md:flex">
             {items.map((item) => (
               <NavLink
                 key={item.to}
@@ -54,17 +57,17 @@ export function AppLayout() {
                 end={item.end}
                 className={({ isActive }) =>
                   cn(
-                    'flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors',
+                    'flex min-h-10 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-semibold whitespace-nowrap transition-colors',
                     isActive ? 'bg-naranja-50 text-naranja-700' : 'text-gris hover:text-naranja-700',
                   )
                 }
               >
-                <Icon name={item.icon} className="size-4" />
+                <Icon name={item.icon} className="hidden size-4 xl:block" />
                 {item.label}
               </NavLink>
             ))}
           </nav>
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ml-auto flex shrink-0 items-center gap-3">
             <div className="hidden text-right leading-tight sm:block">
               <p className="text-sm font-semibold text-tinta">{usuario.nombre}</p>
               <p className="text-xs text-gris">{rolLabels[usuario.rol]}</p>
@@ -103,7 +106,9 @@ export function AppLayout() {
                 end={item.end}
                 className={({ isActive }) =>
                   cn(
-                    'flex min-h-16 flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors',
+                    'flex min-h-16 flex-col items-center justify-center gap-1 font-semibold transition-colors',
+                    // El admin tiene 7 secciones: en 375 px los nombres no entran a 11 px.
+                    items.length > 6 ? 'text-[10px] tracking-tight' : 'text-[11px]',
                     isActive ? 'text-naranja-700' : 'text-gris',
                   )
                 }

@@ -56,11 +56,11 @@ export function ProductosPage() {
   return (
     <>
       <PageHeader
-        title="Productos"
+        title={esAdmin ? 'Productos de los vendedores' : 'Mis productos'}
         description={
           esAdmin
-            ? 'Catálogos de los vendedores. Al cargar un pedido se completan el precio y el costo.'
-            : 'Tu catálogo: al cargar un pedido elegís el producto y se completan el precio y el costo.'
+            ? 'La lista propia de cada vendedor (aparte del catálogo de la empresa). Al cargar un pedido se completan el precio y el costo.'
+            : 'Tu lista propia, aparte del catálogo de la empresa: al cargar un pedido elegís el producto y se completan el precio y el costo.'
         }
         actions={
           <Button onClick={() => setEditando('nuevo')}>

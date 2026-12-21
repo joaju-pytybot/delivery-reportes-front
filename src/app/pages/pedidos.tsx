@@ -2,6 +2,8 @@ import { EditarPedidoPage } from '@/features/pedidos/pages/EditarPedidoPage'
 import { MisPedidosPage } from '@/features/pedidos/pages/MisPedidosPage'
 import { NuevoPedidoPage } from '@/features/pedidos/pages/NuevoPedidoPage'
 import { PedidoDetallePage } from '@/features/pedidos/pages/PedidoDetallePage'
+import { CatalogoVendedorPage } from '@/features/catalogo/pages/CatalogoVendedorPage'
+import { ProductoGeneralPage } from '@/features/catalogo/pages/ProductoGeneralPage'
 import { ProductosPage } from '@/features/productos/ProductosPage'
 
 /** Páginas del vendedor (chunk lazy). */
@@ -10,3 +12,5 @@ export const NuevoPedido = () => <NuevoPedidoPage />
 export const DetallePedido = () => <PedidoDetallePage basePath="/pedidos" backLabel="Mis pedidos" />
 export const EditarPedido = () => <EditarPedidoPage />
 export const Productos = ProductosPage
+export const Catalogo = CatalogoVendedorPage
+export const DetalleProductoCatalogo = () => <ProductoGeneralPage basePath="/catalogo" />

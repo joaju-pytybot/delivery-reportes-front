@@ -5,6 +5,9 @@ import { ZonasPage } from '@/features/admin/ZonasPage'
 import { EditarPedidoPage } from '@/features/pedidos/pages/EditarPedidoPage'
 import { NuevoPedidoPage } from '@/features/pedidos/pages/NuevoPedidoPage'
 import { PedidoDetallePage } from '@/features/pedidos/pages/PedidoDetallePage'
+import { CatalogoAdminPage } from '@/features/catalogo/pages/CatalogoAdminPage'
+import { NuevoProductoGeneralPage } from '@/features/catalogo/pages/NuevoProductoGeneralPage'
+import { ProductoGeneralPage } from '@/features/catalogo/pages/ProductoGeneralPage'
 import { ProductosPage } from '@/features/productos/ProductosPage'
 
 /** Páginas del administrador (chunk lazy). */
@@ -15,4 +18,7 @@ export const AdminEditarPedido = () => <EditarPedidoPage basePath="/admin/pedido
 export const Deliverys = DeliverysPage
 export const Zonas = ZonasPage
 export const Productos = ProductosPage
+export const Catalogo = CatalogoAdminPage
+export const NuevoProductoCatalogo = NuevoProductoGeneralPage
+export const DetalleProductoCatalogo = () => <ProductoGeneralPage basePath="/admin/catalogo" />
 export const Usuarios = UsuariosPage

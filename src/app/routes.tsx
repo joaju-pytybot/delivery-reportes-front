@@ -45,6 +45,8 @@ export const routes: RouteObject[] = [
                   { path: '/pedidos/:id', lazy: async () => ({ Component: (await pedidos()).DetallePedido }) },
                   { path: '/pedidos/:id/editar', lazy: async () => ({ Component: (await pedidos()).EditarPedido }) },
                   { path: '/productos', lazy: async () => ({ Component: (await pedidos()).Productos }) },
+                  { path: '/catalogo', lazy: async () => ({ Component: (await pedidos()).Catalogo }) },
+                  { path: '/catalogo/:id', lazy: async () => ({ Component: (await pedidos()).DetalleProductoCatalogo }) },
                 ],
               },
               {
@@ -64,6 +66,9 @@ export const routes: RouteObject[] = [
                   { path: '/admin/deliverys', lazy: async () => ({ Component: (await admin()).Deliverys }) },
                   { path: '/admin/zonas', lazy: async () => ({ Component: (await admin()).Zonas }) },
                   { path: '/admin/productos', lazy: async () => ({ Component: (await admin()).Productos }) },
+                  { path: '/admin/catalogo', lazy: async () => ({ Component: (await admin()).Catalogo }) },
+                  { path: '/admin/catalogo/nuevo', lazy: async () => ({ Component: (await admin()).NuevoProductoCatalogo }) },
+                  { path: '/admin/catalogo/:id', lazy: async () => ({ Component: (await admin()).DetalleProductoCatalogo }) },
                   { path: '/admin/usuarios', lazy: async () => ({ Component: (await admin()).Usuarios }) },
                 ],
               },
