@@ -46,7 +46,7 @@ export function PedidoFiltrosBar({ filtros, onChange, onLimpiar, activos, vended
             </Select>
           )}
         </Field>
-        <Field label="Creado desde" className="lg:w-44">
+        <Field label="Fecha desde" className="lg:w-44">
           {(a11y) => <Input {...a11y} type="date" value={filtros.desde ?? ''} max={filtros.hasta} onChange={(event) => onChange({ desde: event.target.value || undefined })} />}
         </Field>
         <Field label="Hasta" className="lg:w-44" error={rangoInvalido ? 'Debe ser posterior a "desde"' : undefined}>
