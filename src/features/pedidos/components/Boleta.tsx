@@ -9,7 +9,7 @@ import { useToast } from '@/components/ui/useToast'
 import type { Usuario } from '@/features/usuarios/types'
 import { getErrorMessage } from '@/lib/api/client'
 import { formatFechaHora } from '@/lib/format'
-import { BoletaError } from '../boleta'
+import { ImagenError } from '@/lib/imagen'
 import { codigoPedido } from '../numero'
 import { accionesDisponibles } from '../permisos'
 import type { Pedido } from '../types'
@@ -19,7 +19,7 @@ import { etapaLabels, useSubirBoleta, useUrlBoleta } from '../useBoleta'
 const ACCEPT = 'image/*,application/pdf'
 
 function mensaje(error: unknown) {
-  return error instanceof BoletaError ? error.message : getErrorMessage(error, 'No se pudo subir la boleta. Probá de nuevo.')
+  return error instanceof ImagenError ? error.message : getErrorMessage(error, 'No se pudo subir la boleta. Probá de nuevo.')
 }
 
 /** Botón "Subir / Reemplazar boleta" con el selector de archivo y el estado de la subida (CU-17). */

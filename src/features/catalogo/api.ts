@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api/client'
 import type { Paginated } from '@/lib/types'
+import { fotosApi, subirFoto } from './fotos'
 import type { CatalogoFiltros, CrearProductoGeneral, EditarProductoGeneral, ProductoGeneral } from './types'
 
 export const catalogoApi = {
@@ -78,4 +80,44 @@ export function useAjustarStock(id: string) {
     onSuccess: sync,
     onError: () => void queryClient.invalidateQueries({ queryKey: catalogoKeys.detail(id) }),
   })
+}
+
+/** Avance de una subida de varias fotos: cuál va y en qué paso está. */
+export interface AvanceFotos {
+  actual: number
+  total: number
+  etapa: 'preparando' | 'subiendo' | 'guardando'
+}
+
+/**
+ * CU-24: sube las fotos elegidas una por una (hasta completar 8). Cada foto confirmada ya actualiza
+ * el producto, así que si una falla las anteriores quedan.
+ */
+export function useSubirFotos(id: string) {
+  const sync = useSyncProducto()
+  const [avance, setAvance] = useState<AvanceFotos | null>(null)
+  const mutation = useMutation({
+    mutationFn: async (files: File[]) => {
+      let producto: ProductoGeneral | undefined
+      for (const [index, file] of files.entries()) {
+        const paso = (etapa: AvanceFotos['etapa']) => setAvance({ actual: index + 1, total: files.length, etapa })
+        paso('preparando')
+        producto = await subirFoto(id, file, paso)
+        void sync(producto)
+      }
+      return producto
+    },
+    onSettled: () => setAvance(null),
+  })
+  return { ...mutation, avance }
+}
+
+export function usePortadaFoto(id: string) {
+  const sync = useSyncProducto()
+  return useMutation({ mutationFn: (fotoId: string) => fotosApi.portada(id, fotoId), onSuccess: sync })
+}
+
+export function useQuitarFoto(id: string) {
+  const sync = useSyncProducto()
+  return useMutation({ mutationFn: (fotoId: string) => fotosApi.quitar(id, fotoId), onSuccess: sync })
 }

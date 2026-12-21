@@ -16,7 +16,8 @@ export interface Variante {
 export interface FotoProducto {
   _id: string
   contentType: string
-  url: string
+  /** null si la API no tiene configurado el almacenamiento. */
+  url: string | null
   expiraEn: string
 }
 

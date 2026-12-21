@@ -11,7 +11,7 @@ import { useUsuario } from '@/features/auth/useAuth'
 import { ApiError, getErrorMessage } from '@/lib/api/client'
 import { formatGs, formatNumero } from '@/lib/format'
 import { useEditarProductoGeneral, useProductoGeneral } from '../api'
-import { FotoPortada } from '../components/FotoPortada'
+import { FotosAdmin, FotosVendedor } from '../components/FotosProducto'
 import { ProductoGeneralForm } from '../components/ProductoGeneralForm'
 import { VariantesAdmin } from '../components/VariantesAdmin'
 import { formatPrecio, gananciaVendedor, margenEmpresa, toEditarPayload } from '../form'
@@ -78,29 +78,10 @@ export function ProductoGeneralPage({ basePath }: { basePath: string }) {
         </div>
         <div className="space-y-5">
           <CardSection title="Precios">{esAdmin ? <PreciosAdmin producto={producto} /> : <PreciosVendedor producto={producto} />}</CardSection>
-          <Fotos producto={producto} />
+          {esAdmin ? <FotosAdmin producto={producto} /> : <FotosVendedor producto={producto} />}
         </div>
       </div>
     </>
-  )
-}
-
-function Fotos({ producto }: { producto: ProductoGeneral }) {
-  // Sin fotos no se muestra nada: la subida llega con CU-24.
-  if (producto.fotos.length === 0) return null
-  return (
-    <div className="space-y-2">
-      <FotoPortada producto={producto} className="aspect-square w-full" />
-      {producto.fotos.length > 1 && (
-        <ul className="grid grid-cols-4 gap-2">
-          {producto.fotos.slice(1).map((foto, index) => (
-            <li key={foto._id}>
-              <img src={foto.url} alt={`Foto ${index + 2} de ${producto.nombre}`} loading="lazy" className="aspect-square w-full rounded-lg object-cover" />
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
   )
 }
 

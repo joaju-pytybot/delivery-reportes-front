@@ -7,7 +7,7 @@ export function FotoPortada({ producto, className }: { producto: Pick<ProductoGe
   const portada = producto.fotos[0]
   return (
     <div className={cn('grid shrink-0 place-items-center overflow-hidden rounded-xl bg-crema text-gris', className)}>
-      {portada ? (
+      {portada?.url ? (
         <img src={portada.url} alt={`Foto de ${producto.nombre}`} loading="lazy" className="size-full object-cover" />
       ) : (
         <Icon name="box" className="size-1/3 min-h-5 min-w-5" aria-hidden="true" />
