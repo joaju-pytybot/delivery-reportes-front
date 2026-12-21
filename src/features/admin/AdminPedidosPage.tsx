@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ButtonLink } from '@/components/ui/Button'
 import { EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
+import { ContadorEntregados } from '@/features/pedidos/components/ContadorEntregados'
 import { Icon } from '@/components/ui/Icon'
 import { Pagination } from '@/components/ui/Pagination'
 import { PageLoader } from '@/components/ui/Spinner'
@@ -53,9 +54,12 @@ export function AdminPedidosPage() {
         title="Pedidos"
         description="Todos los pedidos del sistema."
         actions={
-          <ButtonLink to="/admin/pedidos/nuevo">
-            <Icon name="plus" className="size-4" /> Nuevo pedido
-          </ButtonLink>
+          <div className="flex items-end gap-6">
+            <ContadorEntregados />
+            <ButtonLink to="/admin/pedidos/nuevo">
+              <Icon name="plus" className="size-4" /> Nuevo pedido
+            </ButtonLink>
+          </div>
         }
       />
       <PedidoFiltrosBar

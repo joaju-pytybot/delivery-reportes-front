@@ -5,6 +5,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import { PageLoader } from '@/components/ui/Spinner'
 import { getErrorMessage } from '@/lib/api/client'
 import { usePedidos } from '../api'
+import { ContadorEntregados } from '../components/ContadorEntregados'
 import { PedidoFiltrosBar } from '../components/PedidoFiltrosBar'
 import { PedidosLista } from '../components/PedidosLista'
 import { useFiltrosURL } from '../useFiltrosURL'
@@ -21,9 +22,12 @@ export function MisPedidosPage() {
         title="Mis pedidos"
         description="Seguí el estado de cada pedido que cargaste."
         actions={
-          <ButtonLink to="/pedidos/nuevo" className="hidden sm:inline-flex">
-            <Icon name="plus" className="size-4" /> Nuevo pedido
-          </ButtonLink>
+          <div className="flex items-end gap-6">
+            <ContadorEntregados />
+            <ButtonLink to="/pedidos/nuevo" className="hidden sm:inline-flex">
+              <Icon name="plus" className="size-4" /> Nuevo pedido
+            </ButtonLink>
+          </div>
         }
       />
       <PedidoFiltrosBar filtros={filtros} onChange={setFiltros} onLimpiar={limpiar} activos={activos} />
