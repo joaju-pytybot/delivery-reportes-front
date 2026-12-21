@@ -50,7 +50,18 @@ export function TelLink({ contacto }: { contacto: string }) {
 }
 
 /** Cuerpo completo del pedido; `acciones` y `extra` los decide cada vista según el rol. */
-export function PedidoDetalle({ pedido, acciones, extra }: { pedido: Pedido; acciones?: ReactNode; extra?: ReactNode }) {
+export function PedidoDetalle({
+  pedido,
+  acciones,
+  extra,
+  esAdmin = false,
+}: {
+  pedido: Pedido
+  acciones?: ReactNode
+  extra?: ReactNode
+  /** Solo el admin ve lo que le costó a la empresa y cuánto ganó (CU-22). */
+  esAdmin?: boolean
+}) {
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
       <div className="space-y-5">
@@ -98,11 +109,19 @@ export function PedidoDetalle({ pedido, acciones, extra }: { pedido: Pedido; acc
                     {' '}
                     · {producto.cantidad} × {formatGs(producto.precioUnitario)}
                   </span>
+                  {producto.catalogoId && (
+                    <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-celeste-50 px-2 py-0.5 align-middle text-xs font-semibold text-azul">
+                      <Icon name="store" className="size-3.5" /> Catálogo
+                    </span>
+                  )}
                 </span>
                 <span className="text-right">
                   <span className="tabular block font-semibold whitespace-nowrap">{formatGs(producto.cantidad * producto.precioUnitario)}</span>
                   {producto.costoUnitario !== undefined && (
                     <span className="tabular block text-xs whitespace-nowrap text-gris">Costo {formatGs(producto.cantidad * producto.costoUnitario)}</span>
+                  )}
+                  {esAdmin && producto.costoCompraUnitario !== undefined && (
+                    <span className="tabular block text-xs whitespace-nowrap text-gris">Compra {formatGs(producto.cantidad * producto.costoCompraUnitario)}</span>
                   )}
                 </span>
               </li>
@@ -141,6 +160,7 @@ export function PedidoDetalle({ pedido, acciones, extra }: { pedido: Pedido; acc
                 </div>
               </>
             )}
+            {esAdmin && <GananciaEmpresa valor={pedido.gananciaEmpresa} />}
           </dl>
         </CardSection>
 
@@ -223,5 +243,19 @@ function Hito({ label, valor, hecho, cancelado }: { label: string; valor: string
       <span className="flex-1 font-medium">{label}</span>
       <span className="tabular text-gris">{hecho ? valor : 'Pendiente'}</span>
     </li>
+  )
+}
+
+/**
+ * Solo ADMIN: lo que gana la empresa con las líneas del catálogo general, fijado al vender. "—" si
+ * ninguna tiene precio de compra (pedidos viejos o sin catálogo); puede ser negativa.
+ */
+function GananciaEmpresa({ valor }: { valor: number | null | undefined }) {
+  const conValor = typeof valor === 'number'
+  return (
+    <div className="flex justify-between gap-3 border-t border-dashed border-linea pt-2.5">
+      <dt className="text-gris">Ganancia empresa</dt>
+      <dd className={conValor ? `font-semibold ${valor < 0 ? 'text-peligro' : 'text-azul-900'}` : 'text-gris'}>{conValor ? formatGs(valor) : '—'}</dd>
+    </div>
   )
 }

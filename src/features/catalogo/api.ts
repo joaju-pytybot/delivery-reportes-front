@@ -20,6 +20,7 @@ export const catalogoApi = {
 export const catalogoKeys = {
   lists: ['catalogo'] as const,
   list: (filtros: CatalogoFiltros) => ['catalogo', filtros] as const,
+  details: ['catalogo-producto'] as const,
   detail: (id: string) => ['catalogo-producto', id] as const,
 }
 

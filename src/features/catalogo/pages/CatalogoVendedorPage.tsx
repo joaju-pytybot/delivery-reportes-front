@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { ButtonLink } from '@/components/ui/Button'
 import { Badge, Card, EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
+import { Icon } from '@/components/ui/Icon'
 import { cn } from '@/components/ui/cn'
 import { Field, Input } from '@/components/ui/Field'
 import { Pagination } from '@/components/ui/Pagination'
@@ -92,6 +94,12 @@ function TarjetaProducto({ producto }: { producto: ProductoGeneral }) {
             <dd className="font-bold text-cafe">{formatPrecio(producto.precioSugerido)}</dd>
           </div>
         </dl>
+        {!agotado && (
+          // Por encima del enlace de la tarjeta (after:absolute) para que sea su propio destino.
+          <ButtonLink to={`/pedidos/nuevo?catalogo=${producto._id}`} size="sm" variant="secondary" className="relative z-10 self-start">
+            <Icon name="plus" className="size-4" /> Vender<span className="sr-only"> {producto.nombre}</span>
+          </ButtonLink>
+        )}
         {soloUnica ? (
           !agotado && <p className="tabular text-xs text-gris">{formatNumero(producto.stockTotal)} {producto.stockTotal === 1 ? 'disponible' : 'disponibles'}</p>
         ) : (

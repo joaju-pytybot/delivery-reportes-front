@@ -22,9 +22,10 @@ import type { Usuario } from '@/features/usuarios/types'
 import { useZonasActivas, type Zona } from '@/features/zonas/api'
 import { ApiError } from '@/lib/api/client'
 import { applyApiErrors } from '@/lib/api/errors'
-import { formatGs } from '@/lib/format'
-import { CAMPOS_PEDIDO, calcularMontos, ganancia, pedidoFormSchema, productoVacio, type PedidoFormValues } from '../form'
+import { formatGs, formatNumero } from '@/lib/format'
+import { CAMPOS_PEDIDO, calcularMontos, ganancia, lineaCatalogo, pedidoFormSchema, productoVacio, type PedidoFormValues } from '../form'
 import { enlaceMapa, normalizarEntrega, UBICACION_RETIRO } from '../ubicacion'
+import { CatalogoPicker } from './CatalogoPicker'
 import { MetodoCobroSelector } from './MetodoCobroSelector'
 import { ProductoCombobox } from './ProductoCombobox'
 
@@ -52,6 +53,8 @@ interface PedidoFormProps {
   onCancel: () => void
   emptyZonas?: ReactNode
   admin?: OpcionesAdmin
+  /** Producto del catálogo general con el que arranca (botón "Vender" del catálogo, CU-22). */
+  catalogoInicial?: string
 }
 
 /** Errores de negocio sin `detalles` que corresponden a un campo puntual. */
@@ -60,7 +63,7 @@ const erroresDeCampo: Array<[RegExp, 'vendedorId' | 'repartidorId']> = [
   [/^Delivery inexistente/i, 'repartidorId'],
 ]
 
-export function PedidoForm({ defaultValues, zonaActual, submitLabel, onSubmit, onCancel, emptyZonas, admin }: PedidoFormProps) {
+export function PedidoForm({ defaultValues, zonaActual, submitLabel, onSubmit, onCancel, emptyZonas, admin, catalogoInicial }: PedidoFormProps) {
   const zonas = useZonasActivas()
   const usuario = useUsuario()
   const [formError, setFormError] = useState<string | null>(null)
@@ -151,6 +154,7 @@ export function PedidoForm({ defaultValues, zonaActual, submitLabel, onSubmit, o
           getValues={getValues}
           // El vendedor usa su catálogo; el admin, el del vendedor elegido (con "Yo" no hay catálogo).
           catalogo={usuario.rol === 'VENDEDOR' ? 'propio' : admin ? 'del-vendedor-elegido' : 'ninguno'}
+          catalogoInicial={catalogoInicial}
         />
 
         <CardSection title="Ubicaciones">
@@ -266,6 +270,7 @@ function ProductosSection({
   setValue,
   getValues,
   catalogo,
+  catalogoInicial,
 }: {
   control: Control<PedidoFormValues>
   register: UseFormRegister<PedidoFormValues>
@@ -273,8 +278,20 @@ function ProductosSection({
   setValue: UseFormSetValue<PedidoFormValues>
   getValues: UseFormGetValues<PedidoFormValues>
   catalogo: Catalogo
+  catalogoInicial?: string
 }) {
-  const { fields, append, remove } = useFieldArray({ control, name: 'productos' })
+  const { fields, append, remove, update } = useFieldArray({ control, name: 'productos' })
+  // Catálogo general (CU-22): se abre solo si se llegó desde "Vender".
+  const [picker, setPicker] = useState<{ productoInicialId?: string } | null>(catalogoInicial ? { productoInicialId: catalogoInicial } : null)
+
+  function agregarDelCatalogo(linea: PedidoFormValues['productos'][number]) {
+    const actuales = getValues('productos')
+    const vacia = actuales.length === 1 && !actuales[0].catalogoId && !actuales[0].nombre.trim() && !Number.isFinite(actuales[0].precioUnitario)
+    // La fila vacía con la que arranca el formulario se reemplaza en vez de quedar sobrando.
+    if (vacia) update(0, linea)
+    else append(linea)
+    setPicker(null)
+  }
   const [productos, vendedorId] = useWatch({ control, name: ['productos', 'vendedorId'] })
   const habilitado = catalogo === 'propio' || (catalogo === 'del-vendedor-elegido' && Boolean(vendedorId))
 
@@ -292,23 +309,49 @@ function ProductosSection({
     <CardSection
       title="Productos"
       action={
-        <Button variant="secondary" size="sm" onClick={() => append(productoVacio())} disabled={fields.length >= 100}>
-          <Icon name="plus" className="size-4" /> Agregar
-        </Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" size="sm" onClick={() => setPicker({})} disabled={fields.length >= 100}>
+            <Icon name="store" className="size-4" /> Desde el catálogo
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => append(productoVacio())} disabled={fields.length >= 100}>
+            <Icon name="plus" className="size-4" /> Agregar
+          </Button>
+        </div>
       }
     >
+      {picker && (
+        <CatalogoPicker
+          productoInicialId={picker.productoInicialId}
+          etiquetaCosto={catalogo === 'propio' ? 'Tu costo' : 'Costo vendedor'}
+          onClose={() => setPicker(null)}
+          onElegir={(producto, variante, cantidad) => agregarDelCatalogo(lineaCatalogo(producto, variante, cantidad))}
+        />
+      )}
       <p className="mb-3 text-xs text-gris">
         <strong className="font-semibold text-tinta">Precio de venta:</strong> lo que paga el cliente por unidad, con el envío incluido: el delivery se descuenta al rendir.{' '}
-        <strong className="font-semibold text-tinta">Costo:</strong> lo que te cuesta a vos por unidad; es opcional, solo sirve para calcular la ganancia (venta − delivery − costo) y el delivery no lo ve.
+        <strong className="font-semibold text-tinta">Costo:</strong> lo que te cuesta a vos por unidad; es opcional, solo sirve para calcular la ganancia (venta − delivery − costo) y el delivery no lo ve.{' '}
+        Los productos <strong className="font-semibold text-tinta">del catálogo</strong> de la empresa descuentan stock y su costo es fijo.
       </p>
       <ul className="space-y-3">
         {fields.map((field, index) => {
           const fila = errors.productos?.[index]
           const item = productos?.[index]
           const subtotal = item && Number.isFinite(item.cantidad) && Number.isFinite(item.precioUnitario) ? item.cantidad * item.precioUnitario : null
+          const delCatalogo = Boolean(item?.catalogoId ?? field.catalogoId)
           return (
             <li key={field.id} className="rounded-xl border border-linea bg-crema/40 p-3">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-[88px_minmax(0,1fr)_minmax(0,1fr)]">
+                {delCatalogo ? (
+                  <div className="col-span-full space-y-1">
+                    <p className="text-sm font-semibold text-tinta">Producto {index + 1}</p>
+                    <p className="flex min-h-11 flex-wrap items-center gap-2 rounded-xl border border-linea bg-white px-3.5 py-2 text-sm">
+                      <span className="font-semibold">{item?.nombre ?? field.nombre}</span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-celeste-50 px-2 py-0.5 text-xs font-semibold text-azul">
+                        <Icon name="store" className="size-3.5" /> Catálogo de la empresa
+                      </span>
+                    </p>
+                  </div>
+                ) : (
                 <Controller
                   control={control}
                   name={`productos.${index}.nombre`}
@@ -340,7 +383,12 @@ function ProductosSection({
                     </Field>
                   )}
                 />
-                <Field label="Cantidad" error={fila?.cantidad?.message}>
+                )}
+                <Field
+                  label="Cantidad"
+                  hint={delCatalogo && Number.isFinite(item?.stockDisponible) ? `Hay ${formatNumero(item!.stockDisponible)}` : undefined}
+                  error={fila?.cantidad?.message}
+                >
                   {(a11y) => (
                     <Input {...a11y} type="number" inputMode="numeric" min={1} step={1} className="tabular" {...register(`productos.${index}.cantidad`, { valueAsNumber: true })} />
                   )}
@@ -354,15 +402,26 @@ function ProductosSection({
                     </Field>
                   )}
                 />
-                <Controller
-                  control={control}
-                  name={`productos.${index}.costoUnitario`}
-                  render={({ field: costo, fieldState }) => (
-                    <Field label="Costo" optional error={fieldState.error?.message} className="col-span-2 sm:col-span-1">
-                      {(a11y) => <MoneyInput {...a11y} ref={costo.ref} name={costo.name} value={costo.value} onChange={costo.onChange} onBlur={costo.onBlur} />}
-                    </Field>
-                  )}
-                />
+                {delCatalogo ? (
+                  // El costo de una línea del catálogo es el precio a vendedores: lo fija el servidor.
+                  <Field
+                    label={catalogo === 'propio' ? 'Tu costo' : 'Costo del vendedor'}
+                    hint={catalogo === 'propio' ? 'Lo que le pagás a la empresa.' : 'Precio a vendedores.'}
+                    className="col-span-2 sm:col-span-1"
+                  >
+                    {(a11y) => <MoneyInput {...a11y} value={item?.costoUnitario ?? field.costoUnitario} onChange={() => undefined} readOnly disabled />}
+                  </Field>
+                ) : (
+                  <Controller
+                    control={control}
+                    name={`productos.${index}.costoUnitario`}
+                    render={({ field: costo, fieldState }) => (
+                      <Field label="Costo" optional error={fieldState.error?.message} className="col-span-2 sm:col-span-1">
+                        {(a11y) => <MoneyInput {...a11y} ref={costo.ref} name={costo.name} value={costo.value} onChange={costo.onChange} onBlur={costo.onBlur} />}
+                      </Field>
+                    )}
+                  />
+                )}
               </div>
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span className="flex flex-wrap items-center gap-2 text-gris">
