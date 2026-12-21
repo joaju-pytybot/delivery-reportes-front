@@ -1,0 +1,78 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { pedidoKeys, pedidosApi } from '@/features/pedidos/api'
+import { apiFetch } from '@/lib/api/client'
+
+/** CU-23: lo pendiente (o ya liquidado) de un vendedor, sobre sus pedidos ENTREGADOS. */
+export interface SaldoVendedor {
+  vendedorId: string
+  nombre: string
+  contacto: string
+  pedidos: number
+  /** Lo que cobró el delivery (montoTotal). */
+  cobrado: number
+  delivery: number
+  montoARendir: number
+  /** Lo que el vendedor le debe a la empresa por productos del catálogo general. */
+  costoCatalogo: number
+  /** montoARendir − costoCatalogo. Positivo: la empresa le debe; negativo: el vendedor le debe a la empresa. */
+  saldo: number
+}
+
+export interface Saldos {
+  datos: SaldoVendedor[]
+  /** aPagar: suma de saldos positivos. aCobrar: suma de los negativos, en positivo. */
+  totales: { pedidos: number; aPagar: number; aCobrar: number }
+  /** Corte usado (fecha de entrega, exclusivo). Hay que reenviarlo tal cual al liquidar. */
+  hasta: string
+  liquidado: boolean
+}
+
+export interface SaldosFiltros {
+  /** Solo ADMIN; el vendedor siempre recibe el suyo. */
+  vendedorId?: string
+  liquidado: boolean
+}
+
+/**
+ * Liquidar todo lo de un vendedor hasta el corte del reporte, o pedidos puntuales. Deshacer
+ * (`liquidado: false`) solo por ids. `fecha` (YYYY-MM-DD) es cuándo se pagó; sin ella, ahora.
+ */
+export type LiquidacionBody =
+  | { vendedorId: string; hasta: string; liquidado: true; fecha?: string }
+  | { ids: string[]; liquidado: boolean; fecha?: string }
+
+export const saldosApi = {
+  get: ({ vendedorId, liquidado }: SaldosFiltros) => apiFetch<Saldos>('/reportes/saldos-vendedores', { query: { vendedorId, liquidado } }),
+  liquidar: (body: LiquidacionBody) => apiFetch<{ actualizados: number }>('/pedidos/liquidacion', { method: 'POST', body }),
+}
+
+export const saldosKeys = {
+  all: ['saldos'] as const,
+  get: (filtros: SaldosFiltros) => ['saldos', filtros] as const,
+}
+
+export function useSaldos(filtros: SaldosFiltros) {
+  return useQuery({ queryKey: saldosKeys.get(filtros), queryFn: () => saldosApi.get(filtros), placeholderData: keepPreviousData })
+}
+
+/** Pedidos que forman el saldo: los entregados del vendedor, pendientes o ya liquidados. */
+export const LIMITE_PEDIDOS_SALDO = 100
+
+export function usePedidosSaldo(vendedorId: string, liquidado: boolean, pagina: number) {
+  const filtros = { vendedorId, liquidado, pagina, limite: LIMITE_PEDIDOS_SALDO }
+  return useQuery({ queryKey: pedidoKeys.list(filtros), queryFn: () => pedidosApi.list(filtros), placeholderData: keepPreviousData })
+}
+
+export function useLiquidacion() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: saldosApi.liquidar,
+    // Después de pagar (o deshacer) se vuelve a pedir el reporte y los pedidos.
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: saldosKeys.all }),
+        queryClient.invalidateQueries({ queryKey: pedidoKeys.lists }),
+        queryClient.invalidateQueries({ queryKey: ['pedido'] }),
+      ]),
+  })
+}
