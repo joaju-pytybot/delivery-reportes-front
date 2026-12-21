@@ -1,0 +1,44 @@
+import { Link, useNavigate } from 'react-router'
+import { Button } from '@/components/ui/Button'
+import { Card, PageHeader } from '@/components/ui/Card'
+import { Icon } from '@/components/ui/Icon'
+import { useToast } from '@/components/ui/useToast'
+import { useCrearProductoGeneral } from '../api'
+import { ProductoGeneralForm } from '../components/ProductoGeneralForm'
+import { toCrearPayload } from '../form'
+
+/** CU-19: el admin carga un producto en el catálogo general. */
+export function NuevoProductoGeneralPage() {
+  const navigate = useNavigate()
+  const toast = useToast()
+  const crear = useCrearProductoGeneral()
+
+  return (
+    <>
+      <Link to="/admin/catalogo" className="mb-3 inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-azul hover:underline">
+        <Icon name="back" className="size-4" /> Catálogo
+      </Link>
+      <PageHeader title="Nuevo producto" description="Los vendedores lo ven en el catálogo apenas lo guardás. Las fotos se agregan después." />
+      <Card className="max-w-3xl p-5 sm:p-6">
+        <ProductoGeneralForm
+          formId="producto-general-form"
+          onSubmit={async (values) => {
+            const producto = await crear.mutateAsync(toCrearPayload(values))
+            toast.success(`${producto.nombre} quedó en el catálogo.`)
+            navigate(`/admin/catalogo/${producto._id}`, { replace: true })
+          }}
+          footer={({ isSubmitting }) => (
+            <div className="flex flex-col-reverse gap-2 border-t border-linea pt-5 sm:flex-row sm:justify-end">
+              <Button variant="secondary" disabled={isSubmitting} onClick={() => navigate('/admin/catalogo')}>
+                Cancelar
+              </Button>
+              <Button type="submit" loading={isSubmitting}>
+                Guardar producto
+              </Button>
+            </div>
+          )}
+        />
+      </Card>
+    </>
+  )
+}
