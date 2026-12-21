@@ -124,9 +124,9 @@ function TablaSaldos({ datos, tab }: { datos: SaldoVendedor[]; tab: Tab }) {
           </thead>
           <tbody className="tabular divide-y divide-linea">
             {datos.map((fila) => (
-              <tr key={fila.vendedorId} className="hover:bg-crema/60">
+              <tr key={fila.vendedorId} className="group relative transition-colors hover:bg-crema/50">
                 <td className="px-4 py-3">
-                  <Link to={enlace(fila)} className="font-semibold text-azul hover:underline">
+                  <Link to={enlace(fila)} className="font-semibold text-tinta after:absolute after:inset-0 group-hover:text-azul">
                     {fila.nombre}
                   </Link>
                 </td>

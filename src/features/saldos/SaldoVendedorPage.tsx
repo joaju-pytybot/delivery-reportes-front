@@ -223,7 +223,7 @@ function Pendientes({ pedidos, hasta, quien }: { pedidos: Pedido[]; hasta: strin
       {quien === 'admin' && (
         <p className="mb-3 text-xs text-gris">Para pagar solo algunos (por ejemplo, los que ya se pagaron antes de usar esta pantalla), marcalos y usá “Marcar seleccionados”.</p>
       )}
-      <ul className="divide-y divide-linea">
+      <ul className="-my-3 divide-y divide-linea">
         {pedidos.map((pedido) => (
           <PedidoSaldoFila
             key={pedido._id}
@@ -290,7 +290,7 @@ function Pagos({ pagos, quien }: { pagos: Pago[]; quien: Quien }) {
             ) : undefined
           }
         >
-          <ul className="divide-y divide-linea">
+          <ul className="-my-3 divide-y divide-linea">
             {pago.pedidos.map((pedido) => (
               <PedidoSaldoFila key={pedido._id} pedido={pedido} quien={quien} />
             ))}
@@ -339,11 +339,11 @@ function PedidoSaldoFila({
   const saldo = saldoPedido(pedido)
   const enlace = quien === 'admin' ? `/admin/pedidos/${pedido._id}` : `/pedidos/${pedido._id}`
   return (
-    <li className={cn('flex items-start gap-3 py-3 text-sm first:pt-0 last:pb-0', seleccionado && 'bg-celeste-50/50')}>
+    <li className={cn('group relative -mx-3 flex items-start gap-3 rounded-xl px-3 py-3 text-sm transition-colors hover:bg-crema/50', seleccionado && 'bg-celeste-50/50')}>
       {seleccionado !== undefined && (
         <input
           type="checkbox"
-          className="mt-1 size-4 shrink-0 accent-azul"
+          className="relative z-10 mt-1 size-4 shrink-0 accent-azul"
           checked={seleccionado}
           onChange={onAlternar}
           aria-label={`Seleccionar ${codigoPedido(pedido)}`}
@@ -351,7 +351,7 @@ function PedidoSaldoFila({
       )}
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Link to={enlace} className="font-semibold text-azul hover:underline">
+          <Link to={enlace} className="font-semibold text-tinta after:absolute after:inset-0 group-hover:text-azul">
             {codigoPedido(pedido)}
           </Link>
           <span className="min-w-0 truncate">{pedido.nombreCliente}</span>
