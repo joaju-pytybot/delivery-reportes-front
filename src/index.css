@@ -166,3 +166,17 @@
     }
   }
 }
+
+/*
+ * Impresión de pedidos (HojasPedidos.tsx): mientras las hojas están montadas, al imprimir se
+ * oculta el resto de la app y solo salen ellas. Sin hojas, imprimir la página funciona como siempre.
+ */
+@media print {
+  body:has(> .impresion-pedidos) > :not(.impresion-pedidos) {
+    display: none !important;
+  }
+}
+
+@page {
+  margin: 12mm;
+}

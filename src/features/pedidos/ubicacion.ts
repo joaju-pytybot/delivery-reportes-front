@@ -96,3 +96,14 @@ export function enlaceMapa(ubicacion: Ubicacion) {
 export function textoUbicacion(ubicacion: Ubicacion) {
   return parseUrl(ubicacion.direccion) ? 'Abrir ubicación en Google Maps' : ubicacion.direccion
 }
+
+/**
+ * Texto para el papel, donde un link no se puede tocar: la dirección tal cual; de un link de Maps,
+ * las coordenadas si las trae y, si no, el link entero (los cortos de "Compartir" son breves).
+ */
+export function ubicacionImpresa(ubicacion: Ubicacion) {
+  const url = parseUrl(ubicacion.direccion)
+  if (!url) return ubicacion.direccion
+  const coordenadas = ubicacion.coordenadas ?? coordenadasDeLink(ubicacion.direccion)
+  return coordenadas ? `${coordenadas.latitud}, ${coordenadas.longitud} (Google Maps)` : url.href
+}
