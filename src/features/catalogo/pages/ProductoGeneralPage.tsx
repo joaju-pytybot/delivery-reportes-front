@@ -12,11 +12,13 @@ import { ApiError, getErrorMessage } from '@/lib/api/client'
 import { formatGs, formatNumero } from '@/lib/format'
 import { useEditarProductoGeneral, useProductoGeneral, useRentabilidad } from '../api'
 import { FotosAdmin, FotosVendedor } from '../components/FotosProducto'
+import { FotoVarianteVendedor } from '../components/FotoVariante'
 import { HistorialCompras } from '../components/HistorialCompras'
 import { ProductoGeneralForm } from '../components/ProductoGeneralForm'
 import { RentabilidadAdmin } from '../components/RentabilidadAdmin'
 import { VariantesAdmin } from '../components/VariantesAdmin'
 import { formatPrecio, gananciaVendedor, margenEmpresa, toEditarPayload } from '../form'
+import { algunaConFoto } from '../fotos'
 import { VARIANTE_UNICA, type ProductoGeneral } from '../types'
 
 /** Detalle de un producto del catálogo general: el admin lo administra (CU-19/20), el vendedor lo consulta (CU-21). */
@@ -127,12 +129,16 @@ function PreciosVendedor({ producto }: { producto: ProductoGeneral }) {
 /** El vendedor solo recibe las variantes activas; las agotadas se muestran deshabilitadas. */
 function VariantesVendedor({ producto }: { producto: ProductoGeneral }) {
   const soloUnica = producto.variantes.length === 1 && producto.variantes[0].nombre === VARIANTE_UNICA
+  const conFotos = algunaConFoto(producto)
   return (
     <CardSection title={soloUnica ? 'Stock' : 'Variantes y stock'}>
       <ul className="divide-y divide-linea">
         {producto.variantes.map((variante) => (
           <li key={variante._id} className={cn('flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0', variante.stock === 0 && 'text-gris')}>
-            <span className={cn('font-semibold', variante.stock === 0 && 'line-through decoration-gris/50')}>{variante.nombre}</span>
+            <span className="flex min-w-0 items-center gap-3">
+              {conFotos && <FotoVarianteVendedor producto={producto} variante={variante} />}
+              <span className={cn('font-semibold', variante.stock === 0 && 'line-through decoration-gris/50')}>{variante.nombre}</span>
+            </span>
             {variante.stock === 0 ? <Badge className="bg-peligro-50 text-peligro">Agotada</Badge> : <span className="tabular text-sm">{formatNumero(variante.stock)} {variante.stock === 1 ? 'disponible' : 'disponibles'}</span>}
           </li>
         ))}

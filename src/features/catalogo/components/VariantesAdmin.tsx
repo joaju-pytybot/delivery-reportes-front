@@ -12,6 +12,7 @@ import { formatGs, formatNumero } from '@/lib/format'
 import { useAgregarVariante, useEditarVariante, useRentabilidad } from '../api'
 import { mismoNombre, nombreVariante, stockSchema } from '../form'
 import { MAX_VARIANTES, VARIANTE_UNICA, type ProductoGeneral, type Variante } from '../types'
+import { FotoVarianteAdmin } from './FotoVariante'
 import { ComprarDialog, InversionInicialDialog, RestarDialog } from './ComprasDialogs'
 
 type Dialogo = { tipo: 'agregar' } | { tipo: 'renombrar'; variante: Variante } | { tipo: 'comprar' | 'restar'; variante: Variante } | { tipo: 'archivar'; variante: Variante }
@@ -50,15 +51,18 @@ export function VariantesAdmin({ producto }: { producto: ProductoGeneral }) {
           const ocupada = editar.isPending && editar.variables?.varianteId === variante._id
           return (
             <li key={variante._id} className={cn('flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center', !variante.activo && 'opacity-70')}>
-              <div className="min-w-0 flex-1">
-                <p className="flex flex-wrap items-center gap-2 font-semibold">
-                  {variante.nombre}
-                  {!variante.activo && <Badge className="bg-apagado-50 text-apagado">Archivada</Badge>}
-                  {variante.activo && variante.stock === 0 && <Badge className="bg-peligro-50 text-peligro">Agotada</Badge>}
-                </p>
-                <p className="tabular text-sm text-gris">
-                  <span className="font-semibold text-tinta">{formatNumero(variante.stock)}</span> {variante.stock === 1 ? 'unidad' : 'unidades'}
-                </p>
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <FotoVarianteAdmin producto={producto} variante={variante} />
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-2 font-semibold">
+                    {variante.nombre}
+                    {!variante.activo && <Badge className="bg-apagado-50 text-apagado">Archivada</Badge>}
+                    {variante.activo && variante.stock === 0 && <Badge className="bg-peligro-50 text-peligro">Agotada</Badge>}
+                  </p>
+                  <p className="tabular text-sm text-gris">
+                    <span className="font-semibold text-tinta">{formatNumero(variante.stock)}</span> {variante.stock === 1 ? 'unidad' : 'unidades'}
+                  </p>
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <Button size="sm" variant="secondary" aria-label={`Registrar compra de ${variante.nombre}`} disabled={ocupada} onClick={() => setDialogo({ tipo: 'comprar', variante })}>

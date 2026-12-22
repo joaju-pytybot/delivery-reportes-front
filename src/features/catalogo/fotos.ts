@@ -9,22 +9,29 @@ export const MAX_FOTO_BYTES = 5 * 1024 * 1024
 /** Lado mayor de la foto comprimida: nítida en el detalle y liviana para el catálogo. */
 const LADO_FOTO = 1600
 
+/** Una variante tiene una sola foto propia: confirmar otra reemplaza la anterior. */
+const ruta = (id: string, varianteId?: string) => (varianteId ? `/catalogo/${id}/variantes/${varianteId}/foto` : `/catalogo/${id}/fotos`)
+
+/** Si hay que reservar el lugar de la foto en la lista: con una sola que la tenga, todas quedan alineadas. */
+export const algunaConFoto = (producto: ProductoGeneral) => producto.variantes.some((variante) => variante.foto)
+
 export const fotosApi = {
-  pedirUrl: (id: string, body: { contentType: 'image/jpeg'; tamano: number }) =>
-    apiFetch<UrlSubida>(`/catalogo/${id}/fotos/url-subida`, { method: 'POST', body }),
-  confirmar: (id: string, key: string) => apiFetch<ProductoGeneral>(`/catalogo/${id}/fotos`, { method: 'POST', body: { key } }),
+  pedirUrl: (destino: string, body: { contentType: 'image/jpeg'; tamano: number }) => apiFetch<UrlSubida>(`${destino}/url-subida`, { method: 'POST', body }),
+  confirmar: (destino: string, key: string) => apiFetch<ProductoGeneral>(destino, { method: 'POST', body: { key } }),
   portada: (id: string, fotoId: string) => apiFetch<ProductoGeneral>(`/catalogo/${id}/fotos/${fotoId}/principal`, { method: 'POST' }),
   quitar: (id: string, fotoId: string) => apiFetch<ProductoGeneral>(`/catalogo/${id}/fotos/${fotoId}/quitar`, { method: 'POST' }),
+  quitarDeVariante: (id: string, varianteId: string) => apiFetch<ProductoGeneral>(`${ruta(id, varianteId)}/quitar`, { method: 'POST' }),
 }
 
 /**
  * Sube una foto en tres pasos: pedir la URL firmada, PUT directo a R2 (sin el token de la API) y
- * confirmar con la key. Si R2 responde 403 (la URL venció) se pide otra una sola vez.
+ * confirmar con la key. Con `varianteId` es la foto de esa variante. Si R2 responde 403 (la URL venció) se pide otra una sola vez.
  */
-export async function subirFoto(productoId: string, file: File, onEtapa?: (etapa: 'subiendo' | 'guardando') => void) {
+export async function subirFoto(productoId: string, file: File, { varianteId, onEtapa }: { varianteId?: string; onEtapa?: (etapa: 'subiendo' | 'guardando') => void } = {}) {
+  const destino = ruta(productoId, varianteId)
   const archivo = await comprimirFoto(file, { lado: LADO_FOTO, maxBytes: MAX_FOTO_BYTES })
   for (let intento = 0; intento < 2; intento++) {
-    const subida = await fotosApi.pedirUrl(productoId, { contentType: 'image/jpeg', tamano: archivo.size })
+    const subida = await fotosApi.pedirUrl(destino, { contentType: 'image/jpeg', tamano: archivo.size })
     onEtapa?.('subiendo')
     let status: number
     try {
@@ -35,7 +42,7 @@ export async function subirFoto(productoId: string, file: File, onEtapa?: (etapa
     if (status === 403 && intento === 0) continue
     if (status < 200 || status >= 300) throw new ImagenError('El almacenamiento rechazó la foto. Probá de nuevo.')
     onEtapa?.('guardando')
-    return fotosApi.confirmar(productoId, subida.key)
+    return fotosApi.confirmar(destino, subida.key)
   }
   throw new ImagenError('La subida venció. Probá de nuevo.')
 }

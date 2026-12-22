@@ -164,7 +164,7 @@ export function useSubirFotos(id: string) {
       for (const [index, file] of files.entries()) {
         const paso = (etapa: AvanceFotos['etapa']) => setAvance({ actual: index + 1, total: files.length, etapa })
         paso('preparando')
-        producto = await subirFoto(id, file, paso)
+        producto = await subirFoto(id, file, { onEtapa: paso })
         void sync(producto)
       }
       return producto
@@ -178,6 +178,26 @@ export function usePortadaFoto(id: string) {
   const sync = useSyncProducto()
   return useMutation({ mutationFn: (fotoId: string) => fotosApi.portada(id, fotoId), onSuccess: sync })
 }
+
+/**
+ * Foto propia de una variante. Se suelen cargar varias seguidas sin esperar: las respuestas pueden
+ * llegar desordenadas, así que además se vuelve a pedir el producto.
+ */
+function useFotoVariante<Input>(id: string, mutationFn: (input: Input) => Promise<ProductoGeneral>) {
+  const sync = useSyncProducto()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn,
+    onSuccess: async (producto) => {
+      await sync(producto)
+      await queryClient.invalidateQueries({ queryKey: catalogoKeys.detail(id), exact: true })
+    },
+  })
+}
+
+export const useSubirFotoVariante = (id: string, varianteId: string) => useFotoVariante(id, (file: File) => subirFoto(id, file, { varianteId }))
+
+export const useQuitarFotoVariante = (id: string, varianteId: string) => useFotoVariante<void>(id, () => fotosApi.quitarDeVariante(id, varianteId))
 
 export function useQuitarFoto(id: string) {
   const sync = useSyncProducto()

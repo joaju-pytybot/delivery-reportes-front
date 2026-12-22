@@ -7,7 +7,9 @@ import { Icon } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
 import { useCatalogo, useProductoGeneral } from '@/features/catalogo/api'
 import { FotoPortada } from '@/features/catalogo/components/FotoPortada'
+import { FotoVariante } from '@/features/catalogo/components/FotoVariante'
 import { formatPrecio } from '@/features/catalogo/form'
+import { algunaConFoto } from '@/features/catalogo/fotos'
 import { VARIANTE_UNICA, type ProductoGeneral, type Variante } from '@/features/catalogo/types'
 import { getErrorMessage } from '@/lib/api/client'
 import { formatNumero } from '@/lib/format'
@@ -181,6 +183,7 @@ function ElegirVariante({
                             checked={elegida?._id === variante._id}
                             onChange={() => setVarianteId(variante._id)}
                           />
+                          {algunaConFoto(producto) && <FotoVariante variante={variante} className="size-11 rounded-lg" />}
                           <span className={cn('font-semibold', agotada && 'line-through')}>{variante.nombre}</span>
                         </span>
                         <span className="tabular text-xs text-gris">{agotada ? 'agotada' : `${formatNumero(variante.stock)} disp.`}</span>

@@ -10,6 +10,8 @@ export interface Variante {
   stock: number
   /** false = archivada: el vendedor no la ve y no suma en `stockTotal`. */
   activo: boolean
+  /** Foto propia, aparte de las del producto (CU-24). */
+  foto?: FotoProducto | null
 }
 
 /** Foto con URL firmada y temporal (CU-24): tomarla siempre de la última respuesta, no guardarla. */
