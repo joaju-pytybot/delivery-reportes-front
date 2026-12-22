@@ -23,7 +23,8 @@ import { useZonasActivas, type Zona } from '@/features/zonas/api'
 import { ApiError } from '@/lib/api/client'
 import { applyApiErrors } from '@/lib/api/errors'
 import { formatGs, formatNumero } from '@/lib/format'
-import { CAMPOS_PEDIDO, calcularMontos, ganancia, lineaCatalogo, pedidoFormSchema, productoVacio, type PedidoFormValues } from '../form'
+import { CAMPOS_PEDIDO, calcularMontos, crearPedidoSchema, ganancia, lineaCatalogo, productoVacio, type PedidoFormValues } from '../form'
+import { etiquetaDelivery } from '../cobro'
 import { enlaceMapa, normalizarEntrega, UBICACION_RETIRO } from '../ubicacion'
 import { CatalogoPicker } from './CatalogoPicker'
 import { MetodoCobroSelector } from './MetodoCobroSelector'
@@ -48,6 +49,8 @@ export interface OpcionesAdmin {
 interface PedidoFormProps {
   defaultValues: PedidoFormValues
   zonaActual?: ZonaActual
+  /** false al editar un pedido cargado cuando el precio incluía el envío: conserva esa regla. */
+  envioAparte?: boolean
   submitLabel: string
   onSubmit: (values: PedidoFormValues) => Promise<unknown>
   onCancel: () => void
@@ -63,10 +66,22 @@ const erroresDeCampo: Array<[RegExp, 'vendedorId' | 'repartidorId']> = [
   [/^Delivery inexistente/i, 'repartidorId'],
 ]
 
-export function PedidoForm({ defaultValues, zonaActual, submitLabel, onSubmit, onCancel, emptyZonas, admin, catalogoInicial }: PedidoFormProps) {
+/** Si la zona no cambió, el pedido conserva su tarifa histórica. */
+const buscarZona = (zonaId: string, opciones: ZonaActual[], zonaActual?: ZonaActual) =>
+  zonaActual && zonaId === zonaActual.id ? zonaActual : opciones.find((opcion) => opcion.id === zonaId)
+
+export function PedidoForm({ defaultValues, zonaActual, envioAparte = true, submitLabel, onSubmit, onCancel, emptyZonas, admin, catalogoInicial }: PedidoFormProps) {
   const zonas = useZonasActivas()
   const usuario = useUsuario()
   const [formError, setFormError] = useState<string | null>(null)
+  const opciones: ZonaActual[] = (zonas.data ?? []).map((zona: Zona) => ({
+    id: zona._id,
+    nombre: zona.nombre,
+    costoDelivery: zona.costoDelivery,
+    requiereTransportadora: zona.requiereTransportadora,
+    repartidorDefaultId: zona.repartidorDefaultId ?? null,
+  }))
+  const costoDelivery = (zonaId: string) => buscarZona(zonaId, opciones, zonaActual)?.costoDelivery
   const {
     register,
     control,
@@ -75,7 +90,7 @@ export function PedidoForm({ defaultValues, zonaActual, submitLabel, onSubmit, o
     setValue,
     getValues,
     formState: { errors, isSubmitting },
-  } = useForm<PedidoFormValues>({ resolver: zodResolver(pedidoFormSchema), defaultValues, mode: 'onTouched' })
+  } = useForm<PedidoFormValues>({ resolver: zodResolver(crearPedidoSchema(costoDelivery, envioAparte)), defaultValues, mode: 'onTouched' })
 
   const submit = handleSubmit(async (values) => {
     setFormError(null)
@@ -91,13 +106,6 @@ export function PedidoForm({ defaultValues, zonaActual, submitLabel, onSubmit, o
 
   if (zonas.isPending) return <PageLoader />
 
-  const opciones: ZonaActual[] = (zonas.data ?? []).map((zona: Zona) => ({
-    id: zona._id,
-    nombre: zona.nombre,
-    costoDelivery: zona.costoDelivery,
-    requiereTransportadora: zona.requiereTransportadora,
-    repartidorDefaultId: zona.repartidorDefaultId ?? null,
-  }))
   const zonaActualInactiva = zonaActual && !opciones.some((zona) => zona.id === zonaActual.id)
   if (opciones.length === 0 && !zonaActual && emptyZonas) return <>{emptyZonas}</>
 
@@ -152,6 +160,7 @@ export function PedidoForm({ defaultValues, zonaActual, submitLabel, onSubmit, o
           errors={errors}
           setValue={setValue}
           getValues={getValues}
+          envioAparte={envioAparte}
           // El vendedor usa su catálogo; el admin, el del vendedor elegido (con "Yo" no hay catálogo).
           catalogo={usuario.rol === 'VENDEDOR' ? 'propio' : admin ? 'del-vendedor-elegido' : 'ninguno'}
           catalogoInicial={catalogoInicial}
@@ -174,7 +183,7 @@ export function PedidoForm({ defaultValues, zonaActual, submitLabel, onSubmit, o
         </CardSection>
 
         <CardSection title="Cobro">
-          <CobroField control={control} errorMonto={errors.montoTransferencia?.message} />
+          <CobroField control={control} costoDelivery={costoDelivery} envioAparte={envioAparte} errorMonto={errors.montoTransferencia?.message} />
         </CardSection>
 
         <CardSection title="Observaciones">
@@ -185,7 +194,7 @@ export function PedidoForm({ defaultValues, zonaActual, submitLabel, onSubmit, o
       </div>
 
       <div className="space-y-3 lg:sticky lg:top-24">
-        <ResumenMontos control={control} opciones={opciones} zonaActual={zonaActual} />
+        <ResumenMontos control={control} opciones={opciones} zonaActual={zonaActual} envioAparte={envioAparte} />
         <Button type="submit" block size="lg" loading={isSubmitting}>
           {submitLabel}
         </Button>
@@ -269,6 +278,7 @@ function ProductosSection({
   errors,
   setValue,
   getValues,
+  envioAparte,
   catalogo,
   catalogoInicial,
 }: {
@@ -277,6 +287,7 @@ function ProductosSection({
   errors: FieldErrors<PedidoFormValues>
   setValue: UseFormSetValue<PedidoFormValues>
   getValues: UseFormGetValues<PedidoFormValues>
+  envioAparte: boolean
   catalogo: Catalogo
   catalogoInicial?: string
 }) {
@@ -328,8 +339,10 @@ function ProductosSection({
         />
       )}
       <p className="mb-3 text-xs text-gris">
-        <strong className="font-semibold text-tinta">Precio de venta:</strong> lo que paga el cliente por unidad, con el envío incluido: el delivery se descuenta al rendir.{' '}
-        <strong className="font-semibold text-tinta">Costo:</strong> lo que te cuesta a vos por unidad; es opcional, solo sirve para calcular la ganancia (venta − delivery − costo) y el delivery no lo ve.{' '}
+        <strong className="font-semibold text-tinta">Precio de venta:</strong> {envioAparte
+          ? 'lo que vale el producto por unidad, sin el envío: el delivery de la zona se suma aparte y lo paga el cliente.'
+          : 'lo que paga el cliente por unidad. Este pedido se cargó con el envío incluido en el precio y lo conserva: el delivery se descuenta al rendir.'}{' '}
+        <strong className="font-semibold text-tinta">Costo:</strong> lo que te cuesta a vos por unidad; es opcional, solo sirve para calcular la ganancia ({envioAparte ? 'venta − costo' : 'venta − delivery − costo'}) y el delivery no lo ve.{' '}
         Los productos <strong className="font-semibold text-tinta">del catálogo</strong> de la empresa descuentan stock y su costo es fijo.
       </p>
       <ul className="space-y-3">
@@ -485,9 +498,19 @@ function EntregaField({
 }
 
 /** Cómo paga el cliente (CU-11): contraentrega, todo al vendedor o mixto con el monto transferido. */
-function CobroField({ control, errorMonto }: { control: Control<PedidoFormValues>; errorMonto?: string }) {
-  const productos = useWatch({ control, name: 'productos' })
-  const { totalVenta } = calcularMontos(productos ?? [], 0)
+function CobroField({
+  control,
+  costoDelivery,
+  envioAparte,
+  errorMonto,
+}: {
+  control: Control<PedidoFormValues>
+  costoDelivery: (zonaId: string) => number | undefined
+  envioAparte: boolean
+  errorMonto?: string
+}) {
+  const [productos, zonaId] = useWatch({ control, name: ['productos', 'zonaId'] })
+  const { montoTotal: total } = calcularMontos(productos ?? [], costoDelivery(zonaId) ?? 0, 'CONTRAENTREGA', Number.NaN, envioAparte)
   return (
     <Controller
       control={control}
@@ -499,7 +522,7 @@ function CobroField({ control, errorMonto }: { control: Control<PedidoFormValues
           render={({ field: monto }) => (
             <MetodoCobroSelector
               contexto="carga"
-              totalVenta={totalVenta}
+              total={total}
               value={metodo.value}
               onChange={metodo.onChange}
               transferencia={monto.value}
@@ -513,11 +536,10 @@ function CobroField({ control, errorMonto }: { control: Control<PedidoFormValues
   )
 }
 
-function ResumenMontos({ control, opciones, zonaActual }: { control: Control<PedidoFormValues>; opciones: ZonaActual[]; zonaActual?: ZonaActual }) {
+function ResumenMontos({ control, opciones, zonaActual, envioAparte }: { control: Control<PedidoFormValues>; opciones: ZonaActual[]; zonaActual?: ZonaActual; envioAparte: boolean }) {
   const [productos, zonaId, metodo, transferencia] = useWatch({ control, name: ['productos', 'zonaId', 'metodoCobro', 'montoTransferencia'] })
-  // Si la zona no cambió, el pedido conserva su tarifa histórica.
-  const zona = zonaActual && zonaId === zonaActual.id ? zonaActual : opciones.find((opcion) => opcion.id === zonaId)
-  const montos = calcularMontos(productos ?? [], zona?.costoDelivery ?? 0, metodo, transferencia)
+  const zona = buscarZona(zonaId, opciones, zonaActual)
+  const montos = calcularMontos(productos ?? [], zona?.costoDelivery ?? 0, metodo, transferencia, envioAparte)
   const gananciaVendedor = ganancia(montos, montos.totalCosto)
 
   return (
@@ -529,8 +551,9 @@ function ResumenMontos({ control, opciones, zonaActual }: { control: Control<Ped
           <dd className="font-semibold">{formatGs(montos.totalVenta)}</dd>
         </div>
         <div className="flex justify-between gap-3">
-          <dt className="text-gris">Delivery{zona ? ` (${zona.nombre})` : ''}</dt>
-          <dd className="font-semibold">{zona ? formatGs(montos.costoDelivery) : '—'}</dd>
+          <dt className="text-gris">{etiquetaDelivery(envioAparte)}
+            {zona ? ` · ${zona.nombre}` : ''}</dt>
+          <dd className="font-semibold whitespace-nowrap">{zona ? formatGs(montos.costoDelivery) : '—'}</dd>
         </div>
         {montos.montoTransferencia > 0 && (
           <div className="flex justify-between gap-3">

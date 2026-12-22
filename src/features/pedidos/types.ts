@@ -101,6 +101,11 @@ export interface Pedido {
   productos: Producto[]
   costoDelivery: number
   totalVenta: number
+  /**
+   * El delivery se suma a la venta. En false (o ausente, en pedidos viejos) el precio lo incluye: esos
+   * pedidos conservan su regla. Usar `cobraEnvioAparte` en vez de leerlo directo.
+   */
+  envioAparte?: boolean
   montoTotal: number
   montoARendir: number
   /** Σ cantidad × costoUnitario; null sin costos cargados. No viene para el delivery. */

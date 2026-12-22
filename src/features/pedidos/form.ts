@@ -41,7 +41,7 @@ const costoOpcional = z
  * y vendedorNombre no se envía: el backend usa el nombre del vendedor del pedido.
  * `vendedorId` y `repartidorId` solo los usa el admin al crear ('' = no elegido).
  */
-export const pedidoFormSchema = z.object({
+const pedidoBase = z.object({
   zonaId: z.string().min(1, 'Elegí una zona'),
   fechaPedido: z.iso.date('Fecha inválida'),
   nombreCliente: requerido(150, 'El nombre del cliente'),
@@ -82,16 +82,26 @@ export const pedidoFormSchema = z.object({
   montoTransferencia: z.custom<number>((value) => typeof value === 'number', 'Monto inválido'),
   vendedorId: z.string(),
   repartidorId: z.string(),
-}).superRefine((values, ctx) => {
-  if (values.metodoCobro !== 'MIXTO') return
-  const error = errorTransferencia(values.montoTransferencia, calcularMontos(values.productos, 0).totalVenta)
-  if (error) ctx.addIssue({ code: 'custom', path: ['montoTransferencia'], message: error })
 })
 
-export type PedidoFormValues = z.infer<typeof pedidoFormSchema>
+/**
+ * Schema del formulario. La transferencia de un pago mixto se limita a lo que paga el cliente, que
+ * depende de la tarifa de la zona: `costoDelivery` la busca (undefined = zona sin elegir, sin tope).
+ */
+export function crearPedidoSchema(costoDelivery: (zonaId: string) => number | undefined = () => undefined, envioAparte = true) {
+  return pedidoBase.superRefine((values, ctx) => {
+    if (values.metodoCobro !== 'MIXTO') return
+    const costo = costoDelivery(values.zonaId)
+    const total = costo === undefined ? Number.POSITIVE_INFINITY : calcularMontos(values.productos, costo, 'CONTRAENTREGA', Number.NaN, envioAparte).montoTotal
+    const error = errorTransferencia(values.montoTransferencia, total)
+    if (error) ctx.addIssue({ code: 'custom', path: ['montoTransferencia'], message: error })
+  })
+}
+
+export type PedidoFormValues = z.infer<typeof pedidoBase>
 type EntregaForm = PedidoFormValues['ubicacionEntrega']
 
-export const CAMPOS_PEDIDO = Object.keys(pedidoFormSchema.shape)
+export const CAMPOS_PEDIDO = Object.keys(pedidoBase.shape)
 
 export function productoVacio(): PedidoFormValues['productos'][number] {
   return { nombre: '', cantidad: 1, precioUnitario: Number.NaN, productoId: '', costoUnitario: Number.NaN, catalogoId: '', varianteId: '', stockDisponible: Number.NaN }
@@ -231,18 +241,25 @@ const numero = (value: unknown) => (Number.isFinite(value) ? Number(value) : 0)
 
 /**
  * Importes que mostrará el servidor; en el front son solo una vista previa (espejo de
- * calculateAmounts/calculateCost del backend). El precio ya incluye el envío. Lo que el cliente
- * le transfiere al vendedor no lo cobra el delivery: cobra el resto, y al vendedor se le rinde lo
+ * calculateAmounts/calculateCost del backend). El envío se suma a la venta, salvo en los pedidos
+ * cargados cuando el precio lo incluía (`envioAparte` false). Lo que el cliente le transfiere al vendedor no lo cobra el delivery: cobra el resto, y al vendedor se le rinde lo
  * cobrado − delivery. Si le transfirió todo, el delivery no cobra y a rendir = −delivery.
  */
-export function calcularMontos(productos: Array<Partial<Producto>>, costoDelivery: number, metodo: MetodoCobro = 'CONTRAENTREGA', transferencia = Number.NaN) {
+export function calcularMontos(
+  productos: Array<Partial<Producto>>,
+  costoDelivery: number,
+  metodo: MetodoCobro = 'CONTRAENTREGA',
+  transferencia = Number.NaN,
+  envioAparte = true,
+) {
   const totalVenta = productos.reduce((total, item) => total + numero(item.cantidad) * numero(item.precioUnitario), 0)
+  const total = totalVenta + (envioAparte ? costoDelivery : 0)
   const conCosto = productos.filter((item) => Number.isFinite(item.costoUnitario))
   const totalCosto = conCosto.length ? conCosto.reduce((total, item) => total + numero(item.cantidad) * numero(item.costoUnitario), 0) : null
   // Mientras se escribe, el monto del pago mixto se acota al total para no mostrar importes imposibles.
   const montoTransferencia =
-    metodo === 'TRANSFERENCIA_VENDEDOR' ? totalVenta : metodo === 'MIXTO' ? Math.min(Math.max(numero(transferencia), 0), totalVenta) : 0
-  const montoTotal = totalVenta - montoTransferencia
+    metodo === 'TRANSFERENCIA_VENDEDOR' ? total : metodo === 'MIXTO' ? Math.min(Math.max(numero(transferencia), 0), total) : 0
+  const montoTotal = total - montoTransferencia
   return {
     totalVenta,
     costoDelivery,
@@ -256,8 +273,7 @@ export function calcularMontos(productos: Array<Partial<Producto>>, costoDeliver
 
 /**
  * Ganancia del vendedor, solo si hay costos cargados: lo que le queda (lo que el cliente le
- * transfirió + a rendir) menos el costo de compra. Como el precio incluye el envío, descuenta el
- * delivery. Espejo de sellerProfit del backend.
+ * transfirió + a rendir) menos el costo de compra. Espejo de sellerProfit del backend.
  */
 export function ganancia(
   montos: { totalVenta: number; montoARendir: number; pagoDirectoVendedor?: boolean; montoTransferencia?: number },

@@ -103,8 +103,8 @@ describe('vendedor crea un pedido (CU-03)', () => {
 
     // Vista previa de importes (la calcula el front solo para mostrar).
     const resumen = screen.getByText('Resumen').closest('div')!.parentElement!
-    // El precio incluye el envío: venta 90.000, delivery 38.000 → a rendir 52.000.
-    expect(within(resumen).getByText('52.000 Gs')).toBeInTheDocument()
+    // El envío se suma: venta 90.000 + delivery 38.000 → el delivery cobra 128.000 y rinde 90.000.
+    expect(within(resumen).getByText('128.000 Gs')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Crear pedido' }))
 
@@ -377,7 +377,7 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     expect(monto).toHaveValue('100.000')
     await user.clear(monto)
     await user.type(monto, '400000')
-    expect(within(dialog).getByText('No puede superar el total de la venta')).toBeInTheDocument()
+    expect(within(dialog).getByText('No puede superar el total que paga el cliente')).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Sí, fue entregado' })).toBeDisabled()
     await user.clear(monto)
     await user.type(monto, '150000')
@@ -704,17 +704,17 @@ describe('catálogo de productos (CU-15)', () => {
     expect(screen.getByText('Del catálogo')).toBeInTheDocument()
     const resumen = screen.getByText('Resumen').closest('div')!.parentElement!
     expect(within(resumen).getByText('Ganancia')).toBeInTheDocument()
-    // Venta 45.000 − delivery 38.000 − costo 30.000: el envío se descuenta de la ganancia.
-    expect(within(resumen).getByText(/^[−-]\s?23\.000 Gs$/)).toBeInTheDocument()
+    // Venta 45.000 − costo 30.000: el envío lo paga el cliente aparte.
+    expect(within(resumen).getByText('15.000 Gs')).toBeInTheDocument()
 
     await user.type(screen.getByLabelText(/Entrega: dirección o link/), 'Av. Principal 123, Luque')
     await user.click(screen.getByRole('radio', { name: /Transferencia al vendedor/ }))
     expect(within(resumen).getByText('-38.000 Gs')).toBeInTheDocument()
-    // Pago mixto: 20.000 por transferencia al vendedor, el delivery cobra 25.000 y a rendir queda 25.000 − 38.000.
+    // Pago mixto: 20.000 por transferencia al vendedor, el delivery cobra 63.000 (83.000 − 20.000) y a rendir queda 63.000 − 38.000.
     await user.click(screen.getByRole('radio', { name: /Pago mixto/ }))
     await user.type(screen.getByLabelText('Transferido al vendedor'), '20000')
-    expect(screen.getByText('El delivery cobra en efectivo: 25.000 Gs')).toBeInTheDocument()
-    expect(within(resumen).getByText(/^[−-]\s?13\.000 Gs$/)).toBeInTheDocument()
+    expect(screen.getByText('El delivery cobra en efectivo: 63.000 Gs')).toBeInTheDocument()
+    expect(within(resumen).getByText('25.000 Gs')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Crear pedido' }))
 
     expect(await screen.findByText(/Pedido #62 creado/)).toBeInTheDocument()

@@ -69,7 +69,7 @@ export function makePedido(overrides: Partial<Pedido> = {}): Pedido {
     costoDelivery: 40000,
     totalVenta: 310000,
     montoTotal: 350000,
-    montoARendir: 270000,
+    montoARendir: 310000,
     totalCosto: null,
     pagoDirectoVendedor: false,
     estado: 'INICIADO',

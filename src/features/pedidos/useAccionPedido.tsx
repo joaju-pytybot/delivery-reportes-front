@@ -7,7 +7,7 @@ import { ApiError, getErrorMessage } from '@/lib/api/client'
 import { formatGs } from '@/lib/format'
 import { useTransicionPedido, type Transicion } from './api'
 import { MAX_MOTIVO } from './cancelacion'
-import { cobroToPayload, errorTransferencia, metodoCobro, type MetodoCobro } from './cobro'
+import { cobroToPayload, errorTransferencia, metodoCobro, totalCliente, type MetodoCobro } from './cobro'
 import { MetodoCobroSelector } from './components/MetodoCobroSelector'
 import { codigoPedido } from './numero'
 import type { Pedido } from './types'
@@ -70,7 +70,7 @@ export function useAccionPedido() {
     setTransferencia(pedido.montoTransferencia && !pedido.pagoDirectoVendedor ? pedido.montoTransferencia : Number.NaN)
     setPendiente({ pedido, accion })
   }
-  const montoInvalido = Boolean(pendiente && metodo === 'MIXTO' && errorTransferencia(transferencia, pendiente.pedido.totalVenta))
+  const montoInvalido = Boolean(pendiente && metodo === 'MIXTO' && errorTransferencia(transferencia, totalCliente(pendiente.pedido)))
   const motivoListo = motivo.trim().length > 0 && motivo.length <= MAX_MOTIVO
 
   function ejecutar() {
@@ -114,7 +114,7 @@ export function useAccionPedido() {
     >
       <MetodoCobroSelector
         contexto="entrega"
-        totalVenta={pendiente.pedido.totalVenta}
+        total={totalCliente(pendiente.pedido)}
         value={metodo}
         onChange={setMetodo}
         transferencia={transferencia}

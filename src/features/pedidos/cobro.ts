@@ -23,9 +23,28 @@ export const metodosCobro: Record<MetodoCobro, { label: string; detalle: string 
 
 type ConCobro = Pick<Pedido, 'pagoDirectoVendedor' | 'montoTransferencia'>
 
+type ConImportes = Pick<Pedido, 'totalVenta' | 'costoDelivery' | 'montoTotal' | 'envioAparte'>
+
+/**
+ * Si el delivery se cobra aparte del precio (espejo de `cobraEnvioAparte` en la API). Los pedidos sin el
+ * dato son anteriores: si el delivery cobra venta + envío, se sumaba; si no, el precio lo incluía.
+ */
+export function cobraEnvioAparte(pedido: ConImportes) {
+  return pedido.envioAparte ?? (pedido.costoDelivery > 0 && pedido.montoTotal === pedido.totalVenta + pedido.costoDelivery)
+}
+
+/** Todo lo que paga el cliente, sin importar a quién: la venta más el delivery si va aparte. */
+export function totalCliente(pedido: ConImportes) {
+  return pedido.totalVenta + (cobraEnvioAparte(pedido) ? pedido.costoDelivery : 0)
+}
+
+/** Etiqueta del delivery en los importes: aclara cuando ya está dentro del precio, para que la suma se entienda. */
+export const etiquetaDelivery = (envioAparte: boolean) => (envioAparte ? 'Delivery' : 'Delivery (incluido en el precio)')
+
 /** Lo que el cliente le transfirió al vendedor: todo si pagó directo (espejo de `transferido` en la API). */
 export function transferido(pedido: ConCobro & Pick<Pedido, 'totalVenta'>) {
-  return pedido.pagoDirectoVendedor ? pedido.totalVenta : (pedido.montoTransferencia ?? 0)
+  // Los pagos directos sin monto son anteriores a que se guardara: el precio incluía el envío.
+  return pedido.montoTransferencia || (pedido.pagoDirectoVendedor ? pedido.totalVenta : 0)
 }
 
 export function metodoCobro(pedido: ConCobro): MetodoCobro {
@@ -39,9 +58,9 @@ export function cobroToPayload(metodo: MetodoCobro, montoTransferencia: number):
   return { pagoDirectoVendedor: metodo === 'TRANSFERENCIA_VENDEDOR' }
 }
 
-/** Error del monto transferido en un pago mixto, o null si es válido (entre 1 y el total). */
-export function errorTransferencia(monto: number, totalVenta: number): string | null {
+/** Error del monto transferido en un pago mixto, o null si es válido (entre 1 y el total que paga el cliente). */
+export function errorTransferencia(monto: number, total: number): string | null {
   if (!Number.isInteger(monto) || monto < 1) return 'Ingresá cuánto transfirió al vendedor'
-  if (monto > totalVenta) return 'No puede superar el total de la venta'
+  if (monto > total) return 'No puede superar el total que paga el cliente'
   return null
 }

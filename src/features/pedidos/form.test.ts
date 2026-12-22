@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makePedido } from '@/test/fixtures'
-import { calcularMontos, ganancia, lineaCatalogo, pedidoFormDefaults, pedidoFormSchema, pedidoToForm, toCreatePayload, toUpdatePayload, type PedidoFormValues } from './form'
+import { calcularMontos, crearPedidoSchema, ganancia, lineaCatalogo, pedidoFormDefaults, pedidoToForm, toCreatePayload, toUpdatePayload, type PedidoFormValues } from './form'
 
 type Fila = PedidoFormValues['productos'][number]
 const fila = (nombre: string, cantidad: number, precioUnitario: number, extra: Partial<Fila> = {}): Fila => ({
@@ -66,15 +66,15 @@ describe('toCreatePayload', () => {
     expect(contraentrega).not.toHaveProperty('montoTransferencia')
   })
 
-  it('en un pago mixto envía solo el monto transferido y valida que no supere la venta', () => {
+  it('en un pago mixto envía solo el monto transferido y valida que no supere lo que paga el cliente', () => {
     const mixto = valoresValidos({ metodoCobro: 'MIXTO', montoTransferencia: 50000 })
     const payload = toCreatePayload(mixto)
     expect(payload).toMatchObject({ montoTransferencia: 50000 })
     expect(payload).not.toHaveProperty('pagoDirectoVendedor')
-    expect(pedidoFormSchema.safeParse(mixto).success).toBe(true)
-    const errores = (valores: PedidoFormValues) => pedidoFormSchema.safeParse(valores).error?.issues.map((issue) => issue.message)
+    expect(crearPedidoSchema().safeParse(mixto).success).toBe(true)
+    const errores = (valores: PedidoFormValues) => crearPedidoSchema(() => 38000).safeParse(valores).error?.issues.map((issue) => issue.message)
     expect(errores(valoresValidos({ metodoCobro: 'MIXTO', montoTransferencia: Number.NaN }))).toContain('Ingresá cuánto transfirió al vendedor')
-    expect(errores(valoresValidos({ metodoCobro: 'MIXTO', montoTransferencia: 10_000_000 }))).toContain('No puede superar el total de la venta')
+    expect(errores(valoresValidos({ metodoCobro: 'MIXTO', montoTransferencia: 10_000_000 }))).toContain('No puede superar el total que paga el cliente')
   })
 
   it('envía el vínculo al catálogo y el costo solo si están cargados (CU-15)', () => {
@@ -137,83 +137,97 @@ describe('toUpdatePayload', () => {
   })
 })
 
-describe('pedidoFormSchema', () => {
+describe('crearPedidoSchema', () => {
   it('acepta un pedido válido con el costo vacío', () => {
-    expect(pedidoFormSchema.safeParse(valoresValidos()).success).toBe(true)
+    expect(crearPedidoSchema().safeParse(valoresValidos()).success).toBe(true)
   })
 
   it('rechaza un costo con decimales', () => {
-    const result = pedidoFormSchema.safeParse(valoresValidos({ productos: [fila('X', 1, 1000, { costoUnitario: 10.5 })] }))
+    const result = crearPedidoSchema().safeParse(valoresValidos({ productos: [fila('X', 1, 1000, { costoUnitario: 10.5 })] }))
     expect(result.error?.issues.map((issue) => issue.path.join('.'))).toContain('productos.0.costoUnitario')
   })
 
   it('rechaza productos con cantidad 0 o precio vacío', () => {
-    const result = pedidoFormSchema.safeParse(valoresValidos({ productos: [fila('X', 0, Number.NaN)] }))
+    const result = crearPedidoSchema().safeParse(valoresValidos({ productos: [fila('X', 0, Number.NaN)] }))
     expect(result.success).toBe(false)
     const paths = result.error?.issues.map((issue) => issue.path.join('.'))
     expect(paths).toContain('productos.0.cantidad')
     expect(paths).toContain('productos.0.precioUnitario')
   })
 
+  it('limita la transferencia de un pago mixto a la venta más el delivery', () => {
+    const errores = (monto: number, envioAparte?: boolean) =>
+      crearPedidoSchema(() => 38000, envioAparte)
+        .safeParse(valoresValidos({ metodoCobro: 'MIXTO', montoTransferencia: monto }))
+        .error?.issues.map((issue) => issue.message) ?? []
+    expect(errores(157000)).toEqual([])
+    expect(errores(157001)).toEqual(['No puede superar el total que paga el cliente'])
+    expect(errores(119001, false)).toEqual(['No puede superar el total que paga el cliente'])
+  })
+
   it('exige la dirección o el link de entrega', () => {
-    const result = pedidoFormSchema.safeParse(valoresValidos({ ubicacionEntrega: { direccion: '  ' } }))
+    const result = crearPedidoSchema().safeParse(valoresValidos({ ubicacionEntrega: { direccion: '  ' } }))
     expect(result.error?.issues.map((issue) => issue.path.join('.'))).toContain('ubicacionEntrega.direccion')
   })
 })
 
 describe('calcularMontos', () => {
   it('replica las fórmulas del backend', () => {
-    // Ejemplo de CU-03: venta 119.000 con el envío (38.000) incluido.
+    // Ejemplo de CU-03: venta 119.000 más el envío (38.000).
     expect(calcularMontos(valoresValidos().productos, 38000)).toEqual({
       totalVenta: 119000,
       costoDelivery: 38000,
-      montoTotal: 119000,
-      montoARendir: 81000,
+      montoTotal: 157000,
+      montoARendir: 119000,
       montoTransferencia: 0,
       pagoDirectoVendedor: false,
       totalCosto: null,
     })
   })
 
-  it('el precio incluye el envío: el delivery cobra la venta y se descuenta al rendir', () => {
+  it('el envío se suma al precio: 120.000 a una zona de 20.000 se cobra 140.000', () => {
+    expect(calcularMontos([fila('Combo', 1, 120000)], 20000)).toMatchObject({ totalVenta: 120000, montoTotal: 140000, montoARendir: 120000 })
+  })
+
+  it('un pedido cargado con el envío incluido conserva su regla', () => {
     // Ejemplo del cliente: vende a 125.000 a Asunción (delivery 25.000).
-    expect(calcularMontos([fila('Combo', 1, 125000)], 25000)).toMatchObject({ montoTotal: 125000, montoARendir: 100000 })
-    expect(calcularMontos([fila('Llavero', 1, 2000)], 5000)).toMatchObject({ montoTotal: 2000, montoARendir: -3000 })
+    expect(calcularMontos([fila('Combo', 1, 125000)], 25000, 'CONTRAENTREGA', Number.NaN, false)).toMatchObject({ montoTotal: 125000, montoARendir: 100000 })
+    expect(calcularMontos([fila('Llavero', 1, 2000)], 5000, 'CONTRAENTREGA', Number.NaN, false)).toMatchObject({ montoTotal: 2000, montoARendir: -3000 })
   })
 
   it('con pago directo al vendedor el delivery no cobra y se descuenta el delivery (CU-11)', () => {
     // Ejemplo de CU-11: venta 50.000 · delivery 25.000.
-    expect(calcularMontos([fila('Remera', 1, 50000)], 25000, 'TRANSFERENCIA_VENDEDOR')).toMatchObject({ totalVenta: 50000, montoTotal: 0, montoARendir: -25000 })
+    expect(calcularMontos([fila('Remera', 1, 50000)], 25000, 'TRANSFERENCIA_VENDEDOR')).toMatchObject({ totalVenta: 50000, montoTransferencia: 75000, montoTotal: 0, montoARendir: -25000 })
   })
 
   it('en un pago mixto el delivery cobra lo que no se transfirió', () => {
-    // 150.000: 100.000 por transferencia al vendedor y 50.000 en efectivo (delivery 25.000).
+    // 150.000 + delivery 25.000: 100.000 por transferencia al vendedor y 75.000 en efectivo.
     const montos = calcularMontos([fila('Combo', 1, 150000, { costoUnitario: 60000 })], 25000, 'MIXTO', 100000)
-    expect(montos).toMatchObject({ montoTransferencia: 100000, montoTotal: 50000, montoARendir: 25000 })
-    expect(ganancia(montos, montos.totalCosto)).toBe(65000)
+    expect(montos).toMatchObject({ montoTransferencia: 100000, montoTotal: 75000, montoARendir: 50000 })
+    expect(ganancia(montos, montos.totalCosto)).toBe(90000)
     // Mientras se escribe, un monto vacío o mayor a la venta no da importes imposibles.
-    expect(calcularMontos([fila('Combo', 1, 150000)], 25000, 'MIXTO', Number.NaN).montoTotal).toBe(150000)
+    expect(calcularMontos([fila('Combo', 1, 150000)], 25000, 'MIXTO', Number.NaN).montoTotal).toBe(175000)
     expect(calcularMontos([fila('Combo', 1, 150000)], 25000, 'MIXTO', 900000).montoTotal).toBe(0)
   })
 
   it('suma el costo de los productos que lo tienen y calcula la ganancia (CU-15)', () => {
     const montos = calcularMontos([fila('Remera', 2, 45000, { costoUnitario: 30000 }), fila('Gorra', 1, 29000)], 38000)
     expect(montos.totalCosto).toBe(60000)
-    // Venta 119.000 − delivery 38.000 − costo 60.000.
-    expect(ganancia(montos, montos.totalCosto)).toBe(21000)
+    // Venta 119.000 − costo 60.000: el delivery lo paga el cliente aparte.
+    expect(ganancia(montos, montos.totalCosto)).toBe(59000)
     expect(ganancia(montos, null)).toBeNull()
   })
 
-  it('la ganancia descuenta el envío, haya cobrado el delivery o el vendedor', () => {
-    // Ejemplo del cliente: 125.000 a Asunción (delivery 25.000), costo 60.000 → le quedan 40.000.
+  it('la ganancia es la misma, haya cobrado el delivery o el vendedor', () => {
+    // 125.000 a Asunción (delivery 25.000 aparte), costo 60.000 → le quedan 65.000.
     const porDelivery = calcularMontos([fila('Combo', 1, 125000, { costoUnitario: 60000 })], 25000)
-    expect(ganancia(porDelivery, porDelivery.totalCosto)).toBe(40000)
+    expect(ganancia(porDelivery, porDelivery.totalCosto)).toBe(65000)
     const directo = calcularMontos([fila('Combo', 1, 125000, { costoUnitario: 60000 })], 25000, 'TRANSFERENCIA_VENDEDOR')
-    expect(ganancia(directo, directo.totalCosto)).toBe(40000)
+    expect(ganancia(directo, directo.totalCosto)).toBe(65000)
   })
 
   it('ignora filas incompletas mientras se escribe', () => {
-    expect(calcularMontos([{ cantidad: 2, precioUnitario: Number.NaN }], 25000).montoARendir).toBe(-25000)
+    expect(calcularMontos([{ cantidad: 2, precioUnitario: Number.NaN }], 25000)).toMatchObject({ montoTotal: 25000, montoARendir: 0 })
   })
 })
 
@@ -235,7 +249,7 @@ describe('productos del catálogo general (CU-22)', () => {
   })
 
   it('no deja pedir más de lo que hay en stock, y acepta nombres largos del catálogo', () => {
-    const errores = (linea: Fila) => pedidoFormSchema.safeParse(valoresValidos({ productos: [linea] })).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? []
+    const errores = (linea: Fila) => crearPedidoSchema().safeParse(valoresValidos({ productos: [linea] })).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? []
     expect(errores(lineaCatalogo(producto, variante, 4))).toEqual(['productos.0.cantidad: Quedan 3'])
     expect(errores({ ...lineaCatalogo(producto, variante), nombre: 'x'.repeat(230) })).toEqual([])
   })

@@ -113,8 +113,9 @@ src/
 - **Importes:** enteros en guaraníes, formateados `es-PY` (`350.000 Gs`). El front muestra
   una vista previa (`calcularMontos`, con pago directo y ganancia), pero **los importes los
   calcula siempre el backend**: nunca se envían.
-- **Precio con envío incluido:** el vendedor carga lo que paga el cliente. El delivery cobra la venta y
-  a rendir = venta − delivery (puede ser negativo).
+- **El envío se suma al precio:** el vendedor carga lo que vale el producto. El delivery cobra venta + delivery
+  y a rendir = venta. Los pedidos cargados cuando el precio incluía el envío conservan esa regla
+  (`envioAparte`, ver `cobraEnvioAparte` en `features/pedidos/cobro.ts`).
 - **Pago directo al vendedor:** el delivery no cobra (`montoTotal = 0`) y a rendir = −delivery.
 - **Costos:** el delivery nunca los recibe; el vendedor y el admin ven costo y ganancia.
 - **Boleta de depósito (CU-17):** la foto se comprime a JPEG en el navegador y se sube directo a

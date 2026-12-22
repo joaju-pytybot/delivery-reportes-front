@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { formatFecha, formatFechaHora, formatGs } from '@/lib/format'
+import { cobraEnvioAparte, etiquetaDelivery } from '../cobro'
 import { codigoPedido } from '../numero'
 import { estadoLabels, type Pedido } from '../types'
 import { ubicacionImpresa } from '../ubicacion'
@@ -90,7 +91,7 @@ function HojaPedido({ pedido, repartidor }: { pedido: Pedido; repartidor: string
         </tbody>
         <tfoot>
           <Total label="Total de la venta" valor={formatGs(pedido.totalVenta)} />
-          <Total label="Delivery" valor={formatGs(pedido.costoDelivery)} />
+          <Total label={etiquetaDelivery(cobraEnvioAparte(pedido))} valor={formatGs(pedido.costoDelivery)} />
           {transferido > 0 && <Total label="Transferido al vendedor" valor={`− ${formatGs(transferido)}`} />}
           <tr className="border-t-2 border-black text-base">
             <th scope="row" colSpan={3} className="py-2 pr-2 text-right">
