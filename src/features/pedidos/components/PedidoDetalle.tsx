@@ -3,7 +3,7 @@ import { CardSection, DataList } from '@/components/ui/Card'
 import { Icon } from '@/components/ui/Icon'
 import { formatFecha, formatFechaHora, formatGs } from '@/lib/format'
 import { telefonoParaLlamar, whatsappUrl } from '@/lib/telefono'
-import { metodoCobro, metodosCobro, transferido } from '../cobro'
+import { cobraEnvioAparte, etiquetaDelivery, metodoCobro, metodosCobro, transferido } from '../cobro'
 import { ganancia } from '../form'
 import type { Pedido, Ubicacion } from '../types'
 import { enlaceMapa, textoUbicacion } from '../ubicacion'
@@ -137,7 +137,7 @@ export function PedidoDetalle({
         <CardSection title="Importes">
           <dl className="tabular space-y-2.5 text-sm">
             <Fila label="Total de la venta" valor={formatGs(pedido.totalVenta)} />
-            <Fila label="Delivery" valor={formatGs(pedido.costoDelivery)} />
+            <Fila label={etiquetaDelivery(cobraEnvioAparte(pedido))} valor={formatGs(pedido.costoDelivery)} />
             {!pedido.pagoDirectoVendedor && (pedido.montoTransferencia ?? 0) > 0 && (
               <Fila label="Transferido al vendedor" valor={formatGs(pedido.montoTransferencia ?? 0)} />
             )}
@@ -229,7 +229,7 @@ function Fila({ label, valor }: { label: string; valor: string }) {
   return (
     <div className="flex justify-between gap-3">
       <dt className="text-gris">{label}</dt>
-      <dd className="font-semibold">{valor}</dd>
+      <dd className="font-semibold whitespace-nowrap">{valor}</dd>
     </div>
   )
 }

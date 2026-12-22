@@ -1,4 +1,4 @@
-import { useId, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { useId, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes, type WheelEvent } from 'react'
 import { cn } from './cn'
 
 const control = cn(
@@ -44,7 +44,9 @@ export function Field({ label, error, hint, optional, className, children }: Fie
 }
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
-  return <input className={cn(control, 'min-h-11', className)} {...props} />
+  // La rueda del mouse sobre un número con foco le cambia el valor sin querer: se suelta el foco y la página sigue bajando.
+  const soltarFoco = props.type === 'number' ? (event: WheelEvent<HTMLInputElement>) => event.currentTarget.blur() : undefined
+  return <input className={cn(control, 'min-h-11', className)} onWheel={soltarFoco} {...props} />
 }
 
 export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement> & { ref?: Ref<HTMLSelectElement> }) {

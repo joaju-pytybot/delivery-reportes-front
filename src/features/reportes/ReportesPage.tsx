@@ -162,7 +162,7 @@ export function ReportesPage() {
         <ul className="space-y-1.5 border-t border-linea pt-4 text-xs text-gris">
           <li>• Entregados y cerrados se filtran por la fecha de entrega; cancelados, por la fecha de cancelación; pendientes, por la fecha del pedido.</li>
           <li>• Los totales suman solo entregados y cerrados. Pendientes y cancelados van en tablas aparte (en el Excel, en sus propias hojas).</li>
-          <li>• La venta es el total que pagó el cliente, con el envío incluido: "A rendir" es la venta menos el delivery.</li>
+          <li>• El cliente paga la venta más el delivery. "A rendir" es lo que cobró el delivery menos su tarifa. Los pedidos cargados con el envío incluido en el precio conservan esa cuenta.</li>
           <li>• Si el cliente le pagó directo al vendedor, el delivery no cobró nada y "A rendir" queda en negativo por el costo del delivery.</li>
           <li>• El Excel trae las mismas columnas, con los importes como números para sumar u ordenar.</li>
           <li>• Si no hay pedidos en el período, se descarga igual con los totales en 0.</li>

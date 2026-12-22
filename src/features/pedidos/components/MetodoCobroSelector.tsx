@@ -4,7 +4,8 @@ import { formatGs } from '@/lib/format'
 import { errorTransferencia, metodosCobro, type MetodoCobro } from '../cobro'
 
 interface Props {
-  totalVenta: number
+  /** Todo lo que paga el cliente: la venta y, si va aparte, el delivery. */
+  total: number
   value: MetodoCobro | null
   onChange: (metodo: MetodoCobro) => void
   /** En un pago mixto: cuánto le transfirió el cliente al vendedor (NaN = vacío). */
@@ -19,14 +20,14 @@ interface Props {
 }
 
 /** Cómo pagó el cliente: contraentrega, todo por transferencia al vendedor o mixto (una parte transferida y el resto en efectivo). */
-export function MetodoCobroSelector({ totalVenta, value, onChange, transferencia, onTransferenciaChange, contexto, errorMonto, disabled, name = 'metodoCobro' }: Props) {
+export function MetodoCobroSelector({ total, value, onChange, transferencia, onTransferenciaChange, contexto, errorMonto, disabled, name = 'metodoCobro' }: Props) {
   const montoId = useId()
   const entrega = contexto === 'entrega'
-  const efectivo = totalVenta - Math.min(Math.max(Number.isFinite(transferencia) ? transferencia : 0, 0), totalVenta)
+  const efectivo = total - Math.min(Math.max(Number.isFinite(transferencia) ? transferencia : 0, 0), total)
   const opciones: Array<{ metodo: MetodoCobro; ayuda: string }> = [
     {
       metodo: 'CONTRAENTREGA',
-      ayuda: entrega ? `Le cobré ${formatGs(totalVenta)} al cliente al entregar.` : `El delivery le cobra ${formatGs(totalVenta)} al cliente al entregar.`,
+      ayuda: entrega ? `Le cobré ${formatGs(total)} al cliente al entregar.` : `El delivery le cobra ${formatGs(total)} al cliente al entregar.`,
     },
     {
       metodo: 'TRANSFERENCIA_VENDEDOR',
@@ -37,7 +38,7 @@ export function MetodoCobroSelector({ totalVenta, value, onChange, transferencia
       ayuda: entrega ? 'Una parte se la transfirió al vendedor y el resto me lo pagó en efectivo.' : 'Le transfiere una parte al vendedor y el resto se lo paga en efectivo al delivery.',
     },
   ]
-  const error = value === 'MIXTO' ? (errorMonto ?? (Number.isNaN(transferencia) ? null : errorTransferencia(transferencia, totalVenta))) : null
+  const error = value === 'MIXTO' ? (errorMonto ?? (Number.isNaN(transferencia) ? null : errorTransferencia(transferencia, total))) : null
 
   return (
     <fieldset className="space-y-2">

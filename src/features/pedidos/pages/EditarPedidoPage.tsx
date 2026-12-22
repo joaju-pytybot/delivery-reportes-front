@@ -7,6 +7,7 @@ import { useToast } from '@/components/ui/useToast'
 import { useUsuario } from '@/features/auth/useAuth'
 import { ApiError, getErrorMessage } from '@/lib/api/client'
 import { useActualizarPedido, usePedido } from '../api'
+import { cobraEnvioAparte } from '../cobro'
 import { accionesDisponibles } from '../permisos'
 import { PedidoForm } from '../components/PedidoForm'
 import { pedidoToForm, toUpdatePayload } from '../form'
@@ -62,6 +63,7 @@ export function EditarPedidoPage({ basePath = '/pedidos' }: { basePath?: string 
           costoDelivery: pedido.costoDelivery,
           requiereTransportadora: pedido.zonaRequiereTransportadora,
         }}
+        envioAparte={cobraEnvioAparte(pedido)}
         submitLabel="Guardar cambios"
         onCancel={() => navigate(`${basePath}/${id}`)}
         onSubmit={async (values) => {
