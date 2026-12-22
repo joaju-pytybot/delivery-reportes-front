@@ -29,6 +29,7 @@ export const usuariosApi = {
 export const usuarioKeys = {
   all: ['usuarios'] as const,
   list: (filtros: UsuarioFiltros) => ['usuarios', filtros] as const,
+  porRol: (rol: Rol) => ['usuarios', 'por-rol', rol] as const,
 }
 
 export function useUsuarios(filtros: UsuarioFiltros, enabled = true) {
@@ -40,12 +41,25 @@ export function useUsuarios(filtros: UsuarioFiltros, enabled = true) {
   })
 }
 
+/** Máximo por página que acepta la API. */
+const LIMITE_MAXIMO = 100
+
+/** Todos los usuarios de un rol: recorre las páginas, porque la API no devuelve más de 100 por pedido. */
+async function listarTodosPorRol(rol: Rol): Promise<Usuario[]> {
+  const primera = await usuariosApi.list({ rol, pagina: 1, limite: LIMITE_MAXIMO })
+  const paginas = Math.ceil(primera.total / LIMITE_MAXIMO)
+  const resto = await Promise.all(
+    Array.from({ length: Math.max(0, paginas - 1) }, (_, index) => usuariosApi.list({ rol, pagina: index + 2, limite: LIMITE_MAXIMO })),
+  )
+  // La API ordena por bytes (minúsculas y tildes al final): se reordena en español.
+  return [primera, ...resto].flatMap((pagina) => pagina.datos).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+}
+
 /** Usuarios de un rol para selectores y para mostrar nombres (solo ADMIN). */
 export function useUsuariosPorRol(rol: Rol, enabled = true) {
   const query = useQuery({
-    queryKey: usuarioKeys.list({ rol, limite: 100 }),
-    queryFn: () => usuariosApi.list({ rol, limite: 100 }),
-    select: (data) => data.datos,
+    queryKey: usuarioKeys.porRol(rol),
+    queryFn: () => listarTodosPorRol(rol),
     staleTime: 60_000,
     enabled,
   })

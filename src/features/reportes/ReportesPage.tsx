@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Card, PageHeader } from '@/components/ui/Card'
+import { Combobox } from '@/components/ui/Combobox'
 import { Checkbox, Field, FormError, Input, Select } from '@/components/ui/Field'
 import { Icon } from '@/components/ui/Icon'
 import { useToast } from '@/components/ui/useToast'
@@ -111,19 +112,25 @@ export function ReportesPage() {
             </Field>
             {esAdmin && (
               <>
-                <Field label="Vendedor" optional>
+                <Field
+                  label="Vendedor"
+                  optional
+                  className="col-span-2 sm:col-span-1"
+                  error={vendedores.isError ? 'No pudimos cargar los vendedores. Recargá la página.' : undefined}
+                >
                   {(a11y) => (
-                    <Select {...a11y} value={vendedorId} onChange={(event) => setVendedorId(event.target.value)}>
-                      <option value="">Todos</option>
-                      {vendedores.data?.map((item) => (
-                        <option key={item._id} value={item._id}>
-                          {item.nombre}
-                        </option>
-                      ))}
-                    </Select>
+                    <Combobox
+                      a11y={a11y}
+                      etiquetaLista="Vendedores"
+                      opcionVacia="Todos"
+                      opciones={(vendedores.data ?? []).map((item) => ({ value: item._id, label: item.nombre, detalle: item.correo }))}
+                      value={vendedorId}
+                      onChange={setVendedorId}
+                      cargando={vendedores.isPending}
+                    />
                   )}
                 </Field>
-                <Field label="Delivery" optional>
+                <Field label="Delivery" optional className="col-span-2 sm:col-span-1">
                   {(a11y) => (
                     <Select {...a11y} value={repartidorId} onChange={(event) => setRepartidorId(event.target.value)}>
                       <option value="">Todos</option>
