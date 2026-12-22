@@ -42,12 +42,10 @@ export function EditarPedidoPage({ basePath = '/pedidos' }: { basePath?: string 
         submitLabel="Guardar cambios"
         onCancel={() => navigate(`${basePath}/${id}`)}
         onSubmit={async (values) => {
-          const payload = toUpdatePayload(values, original)
-          if (Object.keys(payload).length === 0) {
-            toast.info('No hay cambios para guardar.')
-            navigate(`${basePath}/${id}`)
-            return
-          }
+          const cambios = toUpdatePayload(values, original)
+          // Sin cambios también se guarda, para que la API recalcule los importes. Como rechaza un body
+          // vacío, se reenvía el nombre: no toca el cobro, la fecha ni los costos.
+          const payload = Object.keys(cambios).length > 0 ? cambios : { nombreCliente: values.nombreCliente }
           try {
             await actualizar.mutateAsync(payload)
           } catch (error) {
