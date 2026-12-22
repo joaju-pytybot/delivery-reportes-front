@@ -23,6 +23,8 @@ interface Props {
   pedido: Pedido
   /** Deliverys para elegir (se muestran solo los activos, más el actual si está inactivo). */
   repartidores: Usuario[]
+  /** Recibe el pedido como quedó. */
+  onAsignado?: (pedido: Pedido) => void
   onClose: () => void
 }
 
@@ -30,7 +32,7 @@ interface Props {
  * CU-12/26: el admin asigna, cambia o libera el delivery, en cualquier estado. Un pedido entregado no
  * puede quedar sin delivery, y pasarlo a otro deshace su rendición: ahora le debe el cobro el nuevo.
  */
-export function AsignarDeliveryDialog({ pedido, repartidores, onClose }: Props) {
+export function AsignarDeliveryDialog({ pedido, repartidores, onAsignado, onClose }: Props) {
   const toast = useToast()
   const asignar = useAsignarPedido()
   const [elegido, setElegido] = useState(pedido.repartidorId ?? '')
@@ -48,6 +50,7 @@ export function AsignarDeliveryDialog({ pedido, repartidores, onClose }: Props) 
       { id: pedido._id, repartidorId },
       {
         onSuccess: (actualizado) => {
+          onAsignado?.(actualizado)
           const nombre = repartidores.find((usuario) => usuario._id === repartidorId)?.nombre
           toast.success(
             nombre

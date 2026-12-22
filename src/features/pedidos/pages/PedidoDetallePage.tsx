@@ -3,7 +3,6 @@ import { CardSection, DataList, ErrorState, PageHeader } from '@/components/ui/C
 import { Icon } from '@/components/ui/Icon'
 import { PageLoader } from '@/components/ui/Spinner'
 import { useUsuario } from '@/features/auth/useAuth'
-import { useUsuariosPorRol } from '@/features/usuarios/api'
 import { ApiError, getErrorMessage } from '@/lib/api/client'
 import { usePedido } from '../api'
 import { AccionesPedido } from '../components/AccionesPedido'
@@ -22,7 +21,6 @@ export function PedidoDetallePage({ basePath, backLabel }: Props) {
   const usuario = useUsuario()
   const query = usePedido(id)
   const esAdmin = usuario.rol === 'ADMIN'
-  const repartidores = useUsuariosPorRol('REPARTIDOR', esAdmin)
 
   const volver = (
     <Link to={basePath} className="mb-3 inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-azul hover:underline">
@@ -45,7 +43,7 @@ export function PedidoDetallePage({ basePath, backLabel }: Props) {
   }
 
   const pedido = query.data
-  const repartidor = pedido.repartidorId ? repartidores.porId.get(pedido.repartidorId) : undefined
+  const { repartidor } = pedido
 
   return (
     <>
@@ -57,7 +55,7 @@ export function PedidoDetallePage({ basePath, backLabel }: Props) {
         acciones={<AccionesPedido pedido={pedido} usuario={usuario} editarPath={`${basePath}/${pedido._id}/editar`} />}
         extra={
           <>
-            {esAdmin && repartidor && (
+            {repartidor && (
               <CardSection title="Delivery">
                 <DataList
                   items={[

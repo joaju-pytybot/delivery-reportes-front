@@ -1,14 +1,17 @@
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import type { Usuario } from '@/features/usuarios/types'
 import { formatFecha, formatFechaHora, formatGs } from '@/lib/format'
 import { cobraEnvioAparte, etiquetaDelivery } from '../cobro'
 import { codigoPedido } from '../numero'
 import { etiquetaEstado, type Pedido } from '../types'
 import { ubicacionImpresa } from '../ubicacion'
 
+export type ContactoDelivery = Pick<Usuario, 'nombre' | 'contacto'>
+
 interface Props {
   pedidos: Pedido[]
-  nombreRepartidor?: (id: string) => string | undefined
+  repartidorPorId?: (id: string) => ContactoDelivery | undefined
 }
 
 /**
@@ -16,19 +19,19 @@ interface Props {
  * en el body para que la regla de impresión pueda ocultar el resto de la app. No lleva costos ni
  * ganancias: la hoja puede terminar en manos del delivery o del cliente.
  */
-export function HojasPedidos({ pedidos, nombreRepartidor }: Props) {
+export function HojasPedidos({ pedidos, repartidorPorId }: Props) {
   const ordenados = [...pedidos].sort((a, b) => (a.numero ?? 0) - (b.numero ?? 0) || a.createdAt.localeCompare(b.createdAt))
   return createPortal(
     <div className="impresion-pedidos hidden bg-white text-sm text-black print:block" data-testid="impresion-pedidos">
       {ordenados.map((pedido) => (
-        <HojaPedido key={pedido._id} pedido={pedido} repartidor={pedido.repartidorId ? (nombreRepartidor?.(pedido.repartidorId) ?? 'Asignado') : 'Sin asignar'} />
+        <HojaPedido key={pedido._id} pedido={pedido} repartidor={pedido.repartidorId ? repartidorPorId?.(pedido.repartidorId) : undefined} />
       ))}
     </div>,
     document.body,
   )
 }
 
-function HojaPedido({ pedido, repartidor }: { pedido: Pedido; repartidor: string }) {
+function HojaPedido({ pedido, repartidor }: { pedido: Pedido; repartidor?: ContactoDelivery }) {
   const transferido = !pedido.pagoDirectoVendedor ? (pedido.montoTransferencia ?? 0) : 0
   return (
     <article className="break-after-page break-inside-avoid last:break-after-auto" aria-label={`Pedido ${codigoPedido(pedido)}`}>
@@ -60,7 +63,10 @@ function HojaPedido({ pedido, repartidor }: { pedido: Pedido; repartidor: string
           {pedido.zonaNombre}
           {pedido.zonaRequiereTransportadora && ' (transportadora)'}
         </Dato>
-        <Dato label="Delivery">{repartidor}</Dato>
+        <Dato label="Delivery">
+          {pedido.repartidorId ? (repartidor?.nombre ?? 'Asignado') : 'Sin asignar'}
+          {repartidor?.contacto && ` · ${repartidor.contacto}`}
+        </Dato>
         <Dato label="Vendedor">
           {pedido.vendedorNombre}
           {pedido.vendedorContacto && ` · ${pedido.vendedorContacto}`}

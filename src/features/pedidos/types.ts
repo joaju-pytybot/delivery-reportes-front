@@ -124,6 +124,8 @@ export interface Pedido {
   vendedorContacto?: string
   fechaPedido: string
   repartidorId: string | null
+  /** Quién lo lleva, para contactarlo. Solo en el detalle, para el vendedor y el admin; null sin delivery. */
+  repartidor?: { nombre: string; contacto: string; activo: boolean } | null
   asignadoPor?: AsignadoPor
   /** Cada cambio de delivery, del más viejo al más nuevo. No viene para el delivery ni en pedidos viejos. */
   historialAsignaciones?: Asignacion[]

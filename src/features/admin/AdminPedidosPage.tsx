@@ -93,12 +93,21 @@ export function AdminPedidosPage() {
       )}
       {seleccionados.size > 0 && (
         <SeleccionBar
-          seleccionados={[...seleccionados.values()]}
+          // La copia guardada puede ser vieja (p. ej. se asignó el delivery después): manda la del listado.
+          seleccionados={[...seleccionados.values()].map((pedido) => query.data?.datos.find(({ _id }) => _id === pedido._id) ?? pedido)}
           onLimpiar={() => setSeleccionados(new Map())}
-          nombreRepartidor={(id) => repartidores.porId.get(id)?.nombre}
+          repartidorPorId={(id) => repartidores.porId.get(id)}
         />
       )}
-      {asignando && <AsignarDeliveryDialog pedido={asignando} repartidores={repartidores.data ?? []} onClose={() => setAsignando(null)} />}
+      {asignando && (
+        <AsignarDeliveryDialog
+          pedido={asignando}
+          repartidores={repartidores.data ?? []}
+          // Con un filtro puesto, el pedido asignado puede salir del listado: se actualiza también en la selección.
+          onAsignado={(pedido) => setSeleccionados((previos) => (previos.has(pedido._id) ? new Map(previos).set(pedido._id, pedido) : previos))}
+          onClose={() => setAsignando(null)}
+        />
+      )}
     </>
   )
 }
