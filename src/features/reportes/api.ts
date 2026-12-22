@@ -2,7 +2,7 @@ import { apiRequest } from '@/lib/api/client'
 
 /**
  * Qué pedidos entran al reporte (CU-05): entregado = falta que el delivery rinda; cerrado = ya rendido
- * (CU-18); pendiente = iniciados y tomados (por fecha del pedido); cancelado = con su motivo.
+ * (CU-18); pendiente = sin asignar, asignados y tomados (por fecha del pedido); cancelado = con su motivo.
  */
 export const ESTADOS_REPORTE = ['pendiente', 'entregado', 'cerrado', 'cancelado'] as const
 export type EstadoReporte = (typeof ESTADOS_REPORTE)[number]

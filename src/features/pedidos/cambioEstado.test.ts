@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { ids, makePedido } from '@/test/fixtures'
 import { consecuencias, describirCambio, opcionesEstado } from './cambioEstado'
 import { avisosEdicion } from './edicion'
+import { toListQuery } from './api'
+import { etiquetaEstado, fechaAsignacion } from './types'
 
 const catalogo = { nombre: 'Remera - Rojo / M', cantidad: 3, precioUnitario: 90000, catalogoId: 'c1', varianteId: 'v1' }
 const entregado = makePedido({
@@ -15,10 +17,41 @@ const entregado = makePedido({
   totalCostoCatalogo: 120000,
 })
 
+describe('estado visible', () => {
+  it('un INICIADO se muestra según tenga delivery o no', () => {
+    expect(etiquetaEstado({ estado: 'INICIADO', repartidorId: null })).toBe('Sin asignar')
+    expect(etiquetaEstado({ estado: 'INICIADO', repartidorId: ids.REPARTIDOR })).toBe('Asignado')
+    expect(etiquetaEstado({ estado: 'TOMADO', repartidorId: ids.REPARTIDOR })).toBe('Tomado')
+  })
+
+  it('los filtros se traducen al contrato de la API', () => {
+    expect(toListQuery({ estado: 'SIN_ASIGNAR' })).toMatchObject({ estado: 'INICIADO', sinAsignar: true })
+    expect(toListQuery({ estado: 'ASIGNADO' })).toMatchObject({ estado: 'INICIADO', sinAsignar: false })
+    expect(toListQuery({ estado: 'TOMADO', sinAsignar: true })).toMatchObject({ estado: 'TOMADO', sinAsignar: true })
+    // Las entregas del delivery piden INICIADO directo, sin sinAsignar.
+    expect(toListQuery({ estado: 'INICIADO' })).not.toHaveProperty('sinAsignar')
+  })
+})
+
+describe('fechaAsignacion', () => {
+  const entrada = (repartidorId: string | null, dia: number) => ({ repartidorId, por: ids.ADMIN, at: `2026-12-${dia}T15:00:00.000Z` })
+
+  it('es la del delivery actual, aunque haya tenido otro o se lo hayan vuelto a elegir', () => {
+    const historialAsignaciones = [entrada(ids.REPARTIDOR, 10), entrada('otro', 11), entrada(ids.REPARTIDOR, 12), entrada(ids.REPARTIDOR, 13)]
+    expect(fechaAsignacion({ repartidorId: ids.REPARTIDOR, historialAsignaciones })).toBe('2026-12-12T15:00:00.000Z')
+  })
+
+  it('no hay fecha sin delivery ni sin historial', () => {
+    expect(fechaAsignacion({ repartidorId: null, historialAsignaciones: [entrada(ids.REPARTIDOR, 10), entrada(null, 11)] })).toBeUndefined()
+    expect(fechaAsignacion({ repartidorId: ids.REPARTIDOR })).toBeUndefined()
+    expect(fechaAsignacion({ repartidorId: ids.REPARTIDOR, historialAsignaciones: [entrada('otro', 10)] })).toBeUndefined()
+  })
+})
+
 describe('opcionesEstado (CU-26)', () => {
   it('ofrece los otros estados; un entregado también "Entregado" para corregir la fecha', () => {
     expect(opcionesEstado(entregado).map((opcion) => opcion.label)).toEqual([
-      'Iniciado',
+      'Asignado',
       'Tomado',
       'Entregado (corregir la fecha de entrega)',
       'Cancelado',
@@ -32,6 +65,7 @@ describe('opcionesEstado (CU-26)', () => {
 
   it('sin delivery, Tomado y Entregado quedan bloqueados', () => {
     const opciones = opcionesEstado(makePedido({ estado: 'CANCELADO', repartidorId: null }))
+    expect(opciones[0]?.label).toBe('Sin asignar')
     expect(opciones.filter((opcion) => opcion.bloqueo).map((opcion) => opcion.estado)).toEqual(['TOMADO', 'ENTREGADO'])
   })
 })
@@ -85,6 +119,7 @@ describe('describirCambio (CU-26)', () => {
     expect(describirCambio({ tipo: 'ESTADO', por: ids.ADMIN, at: '', estadoAnterior: 'ENTREGADO', estadoNuevo: 'ENTREGADO', entregadoAtAnterior: '2026-12-20T15:00:00.000Z' }).titulo).toBe(
       'Corrigió la fecha de entrega',
     )
+    expect(describirCambio({ tipo: 'ESTADO', por: ids.ADMIN, at: '', estadoAnterior: 'TOMADO', estadoNuevo: 'INICIADO' }).titulo).toBe('Pasó de Tomado a Pendiente de retiro')
     expect(describirCambio({ tipo: 'EDICION', por: ids.ADMIN, at: '', campos: ['nombreCliente', 'productos'] }).detalles).toEqual(['Cambió: cliente, productos.'])
   })
 })

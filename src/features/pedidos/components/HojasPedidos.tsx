@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { formatFecha, formatFechaHora, formatGs } from '@/lib/format'
 import { cobraEnvioAparte, etiquetaDelivery } from '../cobro'
 import { codigoPedido } from '../numero'
-import { estadoLabels, type Pedido } from '../types'
+import { etiquetaEstado, type Pedido } from '../types'
 import { ubicacionImpresa } from '../ubicacion'
 
 interface Props {
@@ -38,7 +38,7 @@ function HojaPedido({ pedido, repartidor }: { pedido: Pedido; repartidor: string
           <h1 className="text-2xl font-extrabold">Pedido {codigoPedido(pedido)}</h1>
         </div>
         <div className="text-right">
-          <p className="font-bold uppercase">{estadoLabels[pedido.estado]}</p>
+          <p className="font-bold uppercase">{etiquetaEstado(pedido)}</p>
           <p className="tabular">Fecha del pedido: {formatFecha(pedido.fechaPedido)}</p>
         </div>
       </header>

@@ -1,9 +1,9 @@
 import type { Usuario } from '@/features/usuarios/types'
-import type { Pedido } from './types'
+import { estadoVisible, type Pedido } from './types'
 
 /** INICIADO con delivery: asignado por un admin o por la zona, pero todavía nadie lo retiró. */
 export function estaAsignado(pedido: Pedido) {
-  return pedido.estado === 'INICIADO' && Boolean(pedido.repartidorId)
+  return estadoVisible(pedido) === 'ASIGNADO'
 }
 
 /** Qué puede hacer cada rol con el pedido en su estado actual (espejo de las reglas del backend). */

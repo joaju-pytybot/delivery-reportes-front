@@ -1,7 +1,7 @@
 import { plural, saldoPedido } from '@/features/saldos/saldo'
 import { formatFecha, formatFechaHora, formatGs, inicioDiaISO } from '@/lib/format'
 import { metodoCobro, metodosCobro } from './cobro'
-import { ESTADOS, estadoLabels, type CambioPedido, type Estado, type Pedido } from './types'
+import { ESTADOS, estadoLabels, etiquetaEstado, type CambioPedido, type Estado, type Pedido } from './types'
 
 /** Estados a los que el admin puede pasar el pedido (CU-26), con el motivo si hoy no se puede. */
 export interface OpcionEstado {
@@ -18,7 +18,7 @@ export interface OpcionEstado {
 export function opcionesEstado(pedido: Pick<Pedido, 'estado' | 'repartidorId'>): OpcionEstado[] {
   return ESTADOS.flatMap((estado) => {
     if (estado === pedido.estado && estado !== 'ENTREGADO') return []
-    const label = estado === pedido.estado ? 'Entregado (corregir la fecha de entrega)' : estadoLabels[estado]
+    const label = estado === pedido.estado ? 'Entregado (corregir la fecha de entrega)' : etiquetaEstado({ estado, repartidorId: pedido.repartidorId })
     const bloqueo = (estado === 'TOMADO' || estado === 'ENTREGADO') && !pedido.repartidorId ? 'necesita un delivery' : undefined
     return [{ estado, label, bloqueo }]
   })
@@ -70,6 +70,9 @@ export function consecuencias(pedido: Pedido, estado: Estado, fecha?: string): s
   return lista
 }
 
+/** El historial no guarda si había delivery en ese momento: INICIADO no se puede separar en asignado o no. */
+const estadoHistorial = (estado: Estado) => (estado === 'INICIADO' ? 'Pendiente de retiro' : estadoLabels[estado])
+
 const camposLabels: Record<string, string> = {
   zonaId: 'zona',
   vendedorNombre: 'nombre del vendedor',
@@ -94,7 +97,7 @@ export function describirCambio(cambio: CambioPedido): { titulo: string; detalle
   }
   if (cambio.tipo === 'ESTADO' && cambio.estadoAnterior && cambio.estadoNuevo) {
     const correccion = cambio.estadoAnterior === 'ENTREGADO' && cambio.estadoNuevo === 'ENTREGADO'
-    titulo = correccion ? 'Corrigió la fecha de entrega' : `Pasó de ${estadoLabels[cambio.estadoAnterior]} a ${estadoLabels[cambio.estadoNuevo]}`
+    titulo = correccion ? 'Corrigió la fecha de entrega' : `Pasó de ${estadoHistorial(cambio.estadoAnterior)} a ${estadoHistorial(cambio.estadoNuevo)}`
     if (cambio.entregadoAtAnterior) detalles.push(`${correccion ? 'Antes' : 'Se había entregado el'} ${formatFechaHora(cambio.entregadoAtAnterior)}.`)
   }
   if (cambio.rendicionDeshecha) {

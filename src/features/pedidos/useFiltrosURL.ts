@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router'
-import { ESTADOS, type Estado, type PedidoFiltros } from './types'
+import { ESTADOS_VISIBLES, type EstadoVisible, type PedidoFiltros } from './types'
 
 const OBJECT_ID = /^[a-f0-9]{24}$/i
 const FECHA = /^\d{4}-\d{2}-\d{2}$/
@@ -10,22 +10,23 @@ export function useFiltrosURL(limite = 20) {
   const [params, setParams] = useSearchParams()
 
   const filtros = useMemo<PedidoFiltros>(() => {
-    const estado = params.get('estado')
+    const estado = ESTADOS_VISIBLES.find((visible): visible is EstadoVisible => visible === params.get('estado'))
     const desde = params.get('desde')
     const hasta = params.get('hasta')
     const vendedorId = params.get('vendedorId')
-    const repartidorId = params.get('repartidorId')
+    // "Sin asignar" y un delivery elegido se contradicen: gana el estado.
+    const repartidorId = estado === 'SIN_ASIGNAR' ? null : params.get('repartidorId')
     const zonaId = params.get('zonaId')
     const numero = Number(params.get('numero'))
     const rendido = params.get('rendido')
     const pagina = Number(params.get('pagina'))
     return {
-      estado: ESTADOS.includes(estado as Estado) ? (estado as Estado) : undefined,
+      estado,
       numero: Number.isSafeInteger(numero) && numero >= 1 ? numero : undefined,
       zonaId: zonaId && OBJECT_ID.test(zonaId) ? zonaId : undefined,
       activos: params.get('activos') === 'true' || undefined,
       // La API ignora sinAsignar si viene un delivery: no mandar los dos.
-      sinAsignar: (!repartidorId && params.get('sinAsignar') === 'true') || undefined,
+      sinAsignar: (!repartidorId && estado !== 'ASIGNADO' && params.get('sinAsignar') === 'true') || undefined,
       desde: desde && FECHA.test(desde) ? desde : undefined,
       hasta: hasta && FECHA.test(hasta) ? hasta : undefined,
       vendedorId: vendedorId && OBJECT_ID.test(vendedorId) ? vendedorId : undefined,

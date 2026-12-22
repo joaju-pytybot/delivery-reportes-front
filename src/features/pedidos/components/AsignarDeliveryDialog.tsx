@@ -116,7 +116,7 @@ export function AsignarDeliveryDialog({ pedido, repartidores, onClose }: Props) 
             <Icon name="alert" className="mt-0.5 size-4 shrink-0" />
             {elegido
               ? 'El pedido ya fue tomado: el delivery anterior puede tener el paquete en la mano. Avisale antes de reasignarlo.'
-              : 'Sin asignar, el pedido vuelve a "Iniciado" y ningún delivery lo ve hasta que lo asignes. El delivery anterior puede tener el paquete en la mano.'}
+              : 'El pedido queda "Sin asignar" y ningún delivery lo ve hasta que lo asignes. El delivery anterior puede tener el paquete en la mano.'}
           </p>
         )}
       </div>

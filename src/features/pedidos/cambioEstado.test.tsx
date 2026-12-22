@@ -66,7 +66,7 @@ describe('el admin corrige el estado de un pedido (CU-26)', () => {
     await user.type(within(dialog).getByLabelText('Motivo'), 'Se marcó entregado por error')
     await user.click(confirmar)
 
-    expect(await screen.findByText('Pedido #58 pasó a tomado.')).toBeInTheDocument()
+    expect(await screen.findByText('Pedido #58 ahora está tomado.')).toBeInTheDocument()
     expect(bodies).toEqual([{ estado: 'TOMADO', motivo: 'Se marcó entregado por error' }])
     expect(await screen.findByText('Historial de cambios')).toBeInTheDocument()
     expect(screen.getByText('Pasó de Entregado a Tomado')).toBeInTheDocument()

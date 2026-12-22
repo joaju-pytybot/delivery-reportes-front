@@ -12,7 +12,7 @@ import { accionesDisponibles } from '../permisos'
 import { PedidoForm } from '../components/PedidoForm'
 import { pedidoToForm, toUpdatePayload } from '../form'
 import { avisosEdicion } from '../edicion'
-import { estadoLabels } from '../types'
+import { etiquetaEstado } from '../types'
 
 /** Edición de un pedido: el vendedor, mientras está INICIADO; el admin, en cualquier estado (CU-26). */
 export function EditarPedidoPage({ basePath = '/pedidos' }: { basePath?: string }) {
@@ -40,7 +40,7 @@ export function EditarPedidoPage({ basePath = '/pedidos' }: { basePath?: string 
         description={
           pedido.estado === 'INICIADO'
             ? `Pedido de ${pedido.nombreCliente}. Solo se puede editar mientras nadie lo tomó.`
-            : `Pedido de ${pedido.nombreCliente}, ${estadoLabels[pedido.estado].toLowerCase()}. Como administrador lo podés corregir igual.`
+            : `Pedido de ${pedido.nombreCliente}, ${etiquetaEstado(pedido).toLowerCase()}. Como administrador lo podés corregir igual.`
         }
       />
       {avisos.length > 0 && (
