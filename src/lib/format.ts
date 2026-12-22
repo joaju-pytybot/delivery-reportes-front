@@ -22,6 +22,15 @@ export function parseEntero(text: string): number | null {
   return Number(digits)
 }
 
+/**
+ * Un importe pegado con decimales ("45.000,00", "45,000.50") sin ellos: el guaraní no los usa y, si no,
+ * se leerían como dígitos (45.000,00 → 4.500.000). Null si el texto no trae decimales.
+ */
+export function sinDecimales(text: string): string | null {
+  const partes = /^(\D*\d[\d.,\s]*)[.,]\d{1,2}\D*$/.exec(text)
+  return partes ? partes[1] : null
+}
+
 const fecha = new Intl.DateTimeFormat('es-PY', { timeZone: TIME_ZONE, day: '2-digit', month: '2-digit', year: 'numeric' })
 const fechaHora = new Intl.DateTimeFormat('es-PY', {
   timeZone: TIME_ZONE,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { finDiaExclusivoISO, formatGs, inicioDiaISO, inicioMes, parseEntero, toISODate } from './format'
+import { finDiaExclusivoISO, formatGs, inicioDiaISO, inicioMes, parseEntero, sinDecimales, toISODate } from './format'
 
 describe('formatGs', () => {
   it('usa punto como separador de miles, también con 4 dígitos', () => {
@@ -22,6 +22,15 @@ describe('parseEntero', () => {
   it('devuelve null si no hay dígitos', () => {
     expect(parseEntero('')).toBeNull()
     expect(parseEntero('abc')).toBeNull()
+  })
+})
+
+describe('sinDecimales', () => {
+  it('saca los decimales de un importe pegado y deja pasar los que no tienen', () => {
+    expect(parseEntero(sinDecimales('45.000,00')!)).toBe(45000)
+    expect(parseEntero(sinDecimales('45,000.50 Gs')!)).toBe(45000)
+    expect(parseEntero(sinDecimales('45000.5')!)).toBe(45000)
+    for (const texto of ['45.000', '1.250.000 Gs', '45000', '']) expect(sinDecimales(texto)).toBeNull()
   })
 })
 
