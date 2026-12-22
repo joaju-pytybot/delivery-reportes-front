@@ -46,6 +46,8 @@ export const pedidosApi = {
   /** CU-12: asignar, cambiar o liberar (`null`) el delivery. Solo ADMIN. */
   resumenDeliverys: () => apiFetch<ResumenDeliverys>('/pedidos/resumen-deliverys'),
   rendicion: (body: RendicionBody) => apiFetch<{ actualizados: number }>('/pedidos/rendicion', { method: 'POST', body }),
+  /** CU-28: registrar (o deshacer) el pago del envío a los deliverys tercerizados. Solo ADMIN. */
+  pagoDelivery: (body: PagoDeliveryBody) => apiFetch<{ actualizados: number }>('/pedidos/pago-delivery', { method: 'POST', body }),
   asignar: (id: string, repartidorId: string | null) => apiFetch<Pedido>(`/pedidos/${id}/asignar`, { method: 'POST', body: { repartidorId } }),
   cambiarEstado: (id: string, body: CambioEstadoBody) => apiFetch<Pedido>(`/pedidos/${id}/estado`, { method: 'POST', body }),
 }
@@ -70,11 +72,17 @@ export interface CargaDelivery {
   zonas: CargaZona[]
   /** CU-18: entregados cuyo cobro (montoTotal) el delivery todavía no rindió, de cualquier fecha. No viene en APIs anteriores. */
   pendienteRendir?: { pedidos: number; monto: number }
+  /** CU-28: cobra por envío. No viene en APIs anteriores. */
+  tercerizado?: boolean
+  /** CU-28: envíos entregados que falta pagarle. `sinTarifa`: cuántos no suman al monto porque su zona no tiene tarifa. */
+  pendientePagar?: { pedidos: number; monto: number; sinTarifa: number }
 }
 
 export interface ResumenDeliverys {
   datos: CargaDelivery[]
-  sinAsignar: Omit<CargaDelivery, 'repartidorId' | 'nombre' | 'contacto' | 'activo' | 'pendienteRendir'>
+  sinAsignar: Omit<CargaDelivery, 'repartidorId' | 'nombre' | 'contacto' | 'activo' | 'pendienteRendir' | 'tercerizado' | 'pendientePagar'>
+  /** Hasta cuándo suma `pendientePagar`: se reenvía al pagar todo, para no incluir lo entregado después. */
+  hasta?: string
 }
 
 /**
@@ -82,6 +90,12 @@ export interface ResumenDeliverys {
  * todos los pendientes de un delivery. `fecha` (YYYY-MM-DD) es el día de la rendición; sin ella, hoy.
  */
 export type RendicionBody = ({ ids: string[] } | { repartidorId: string }) & { rendido: boolean; fecha?: string }
+
+/**
+ * CU-28 (solo ADMIN): marcar como pagado (o desmarcar) el envío de pedidos entregados por tercerizados,
+ * elegidos por id o todo lo pendiente de un delivery hasta el `hasta` del resumen que se miró.
+ */
+export type PagoDeliveryBody = { ids: string[]; pagado: boolean; fecha?: string } | { repartidorId: string; hasta: string; pagado: true }
 
 export const pedidoKeys = {
   lists: ['pedidos'] as const,
@@ -197,6 +211,15 @@ export function useRendicion() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: pedidosApi.rendicion,
+    onSettled: () => Promise.all([queryClient.invalidateQueries({ queryKey: pedidoKeys.lists }), queryClient.invalidateQueries({ queryKey: ['pedido'] })]),
+  })
+}
+
+/** CU-28. Como la rendición, cambia muchos pedidos a la vez. */
+export function usePagoDelivery() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: pedidosApi.pagoDelivery,
     onSettled: () => Promise.all([queryClient.invalidateQueries({ queryKey: pedidoKeys.lists }), queryClient.invalidateQueries({ queryKey: ['pedido'] })]),
   })
 }

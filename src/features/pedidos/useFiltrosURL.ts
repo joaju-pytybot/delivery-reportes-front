@@ -19,6 +19,7 @@ export function useFiltrosURL(limite = 20) {
     const zonaId = params.get('zonaId')
     const numero = Number(params.get('numero'))
     const rendido = params.get('rendido')
+    const envioPagado = params.get('envioPagado')
     const pagina = Number(params.get('pagina'))
     return {
       estado,
@@ -32,6 +33,7 @@ export function useFiltrosURL(limite = 20) {
       vendedorId: vendedorId && OBJECT_ID.test(vendedorId) ? vendedorId : undefined,
       repartidorId: repartidorId && OBJECT_ID.test(repartidorId) ? repartidorId : undefined,
       rendido: rendido === 'true' ? true : rendido === 'false' ? false : undefined,
+      envioPagado: envioPagado === 'true' ? true : envioPagado === 'false' ? false : undefined,
       pagina: Number.isInteger(pagina) && pagina >= 1 && pagina <= 10_000 ? pagina : 1,
       limite,
     }
@@ -60,7 +62,7 @@ export function useFiltrosURL(limite = 20) {
 
   const limpiar = useCallback(() => setParams(new URLSearchParams(), { replace: true }), [setParams])
   const activos = Boolean(
-    filtros.estado || filtros.numero || filtros.zonaId || filtros.activos || filtros.sinAsignar || filtros.desde || filtros.hasta || filtros.vendedorId || filtros.repartidorId || filtros.rendido !== undefined,
+    filtros.estado || filtros.numero || filtros.zonaId || filtros.activos || filtros.sinAsignar || filtros.desde || filtros.hasta || filtros.vendedorId || filtros.repartidorId || filtros.rendido !== undefined || filtros.envioPagado !== undefined,
   )
 
   return { filtros, setFiltros, limpiar, activos }

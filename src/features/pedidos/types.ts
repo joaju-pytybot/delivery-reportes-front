@@ -92,6 +92,7 @@ export interface CambioPedido {
   entregadoAtAnterior?: string
   rendicionDeshecha?: CierreDeshecho
   liquidacionDeshecha?: CierreDeshecho
+  pagoDeliveryDeshecho?: CierreDeshecho
 }
 
 /** Quién dejó el pedido asignado mientras sigue INICIADO (CU-12/13). */
@@ -168,6 +169,14 @@ export interface Pedido {
   /** Cuándo el delivery rindió lo que cobró (CU-18); null mientras está pendiente. */
   rendidoAt?: string | null
   rendidoPor?: string | null
+  /**
+   * CU-28, solo ADMIN. Se fijan al entregar: si lo llevó un tercerizado y cuánto se le paga por el envío
+   * (null: la zona no tenía tarifa). `pagoDeliveryAt` es cuándo se le pagó; null mientras está pendiente.
+   */
+  tercerizado?: boolean
+  pagoDelivery?: number | null
+  pagoDeliveryAt?: string | null
+  pagoDeliveryPor?: string | null
   /** CU-23: cuándo se le liquidó el saldo al vendedor; null mientras está pendiente. No viene para el delivery. */
   liquidadoAt?: string | null
   liquidadoPor?: string | null
@@ -218,6 +227,8 @@ export interface PedidoFiltros {
   repartidorId?: string
   /** Solo ADMIN (CU-18): entregados ya rendidos (true) o pendientes de rendir (false). */
   rendido?: boolean
+  /** Solo ADMIN (CU-28): entregados por tercerizados con su envío ya pagado (true) o sin pagar (false). */
+  envioPagado?: boolean
   /** CU-23: entregados con el saldo ya liquidado al vendedor (true) o pendiente (false). */
   liquidado?: boolean
   pagina?: number

@@ -117,6 +117,8 @@ src/
 - **El envío se suma al precio:** el vendedor carga lo que vale el producto. El delivery cobra venta + delivery
   y a rendir = venta. Los pedidos cargados cuando el precio incluía el envío conservan esa regla
   (`envioAparte`, ver `cobraEnvioAparte` en `features/pedidos/cobro.ts`).
+- **Delivery tercerizado (CU-28):** el admin lo tilda en Deliverys y carga su tarifa por zona. Rinde todo lo que cobró y se le
+  paga aparte (`pagoDelivery`, fijado al entregar). El precio de la zona no cambia y solo el admin ve estos datos.
 - **Pago directo al vendedor:** el delivery no cobra (`montoTotal = 0`) y a rendir = −delivery.
 - **Costos:** el delivery nunca los recibe; el vendedor y el admin ven costo y ganancia.
 - **Boleta de depósito (CU-17):** la foto se comprime a JPEG en el navegador y se sube directo a

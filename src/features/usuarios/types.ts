@@ -14,6 +14,8 @@ export interface Usuario {
   rol: Rol
   contacto: string
   activo: boolean
+  /** Solo deliverys (CU-28): cobra por envío la tarifa de la zona en vez de un salario. No viene en APIs anteriores. */
+  tercerizado?: boolean
   createdAt: string
   updatedAt: string
 }
