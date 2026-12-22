@@ -3,11 +3,11 @@ import { makePedido } from '@/test/fixtures'
 import { calcularMontos, crearPedidoSchema, ganancia, lineaCatalogo, pedidoFormDefaults, pedidoToForm, toCreatePayload, toUpdatePayload, type PedidoFormValues } from './form'
 
 type Fila = PedidoFormValues['productos'][number]
+/** Línea escrita a mano, como las de los pedidos viejos. */
 const fila = (nombre: string, cantidad: number, precioUnitario: number, extra: Partial<Fila> = {}): Fila => ({
   nombre,
   cantidad,
   precioUnitario,
-  productoId: '',
   costoUnitario: Number.NaN,
   catalogoId: '',
   varianteId: '',
@@ -77,15 +77,6 @@ describe('toCreatePayload', () => {
     expect(errores(valoresValidos({ metodoCobro: 'MIXTO', montoTransferencia: 10_000_000 }))).toContain('No puede superar el total que paga el cliente')
   })
 
-  it('envía el vínculo al catálogo y el costo solo si están cargados (CU-15)', () => {
-    const payload = toCreatePayload(
-      valoresValidos({ productos: [fila('Remera', 2, 45000, { productoId: '6737d000c2b4e8a1d4f00001', costoUnitario: 30000 }), fila('Gorra', 1, 29000)] }),
-    )
-    expect(payload.productos).toEqual([
-      { nombre: 'Remera', cantidad: 2, precioUnitario: 45000, productoId: '6737d000c2b4e8a1d4f00001', costoUnitario: 30000 },
-      { nombre: 'Gorra', cantidad: 1, precioUnitario: 29000 },
-    ])
-  })
 })
 
 describe('entrega con link de Google Maps', () => {
@@ -129,15 +120,22 @@ describe('toUpdatePayload', () => {
     expect(toUpdatePayload({ ...original, metodoCobro: 'CONTRAENTREGA' }, original)).toEqual({ pagoDirectoVendedor: false })
   })
 
-  it('conserva el producto del catálogo al editar', () => {
-    const pedido = makePedido({ productos: [{ nombre: 'Router', cantidad: 2, precioUnitario: 155000, productoId: '6737d000c2b4e8a1d4f00001', costoUnitario: 100000 }] })
+  it('conserva el costo de una línea escrita a mano al editar', () => {
+    const pedido = makePedido({ productos: [{ nombre: 'Router', cantidad: 2, precioUnitario: 155000, costoUnitario: 100000 }] })
     const original = pedidoToForm(pedido)
-    expect(original.productos[0]).toMatchObject({ productoId: '6737d000c2b4e8a1d4f00001', costoUnitario: 100000 })
     expect(toUpdatePayload({ ...original }, original)).toEqual({})
+    const editado = { ...original, productos: original.productos.map((item) => ({ ...item, cantidad: 1 })) }
+    expect(toUpdatePayload(editado, original)).toEqual({ productos: [{ nombre: 'Router', cantidad: 1, precioUnitario: 155000, costoUnitario: 100000 }] })
   })
 })
 
 describe('crearPedidoSchema', () => {
+  it('un pedido nuevo arranca sin productos y exige al menos uno', () => {
+    expect(pedidoFormDefaults().productos).toEqual([])
+    const result = crearPedidoSchema().safeParse(valoresValidos({ productos: [] }))
+    expect(result.error?.issues.map((issue) => issue.message)).toEqual(['Agregá al menos un producto del catálogo'])
+  })
+
   it('acepta un pedido válido con el costo vacío', () => {
     expect(crearPedidoSchema().safeParse(valoresValidos()).success).toBe(true)
   })
@@ -210,7 +208,7 @@ describe('calcularMontos', () => {
     expect(calcularMontos([fila('Combo', 1, 150000)], 25000, 'MIXTO', 900000).montoTotal).toBe(0)
   })
 
-  it('suma el costo de los productos que lo tienen y calcula la ganancia (CU-15)', () => {
+  it('suma el costo de los productos que lo tienen y calcula la ganancia', () => {
     const montos = calcularMontos([fila('Remera', 2, 45000, { costoUnitario: 30000 }), fila('Gorra', 1, 29000)], 38000)
     expect(montos.totalCosto).toBe(60000)
     // Venta 119.000 − costo 60.000: el delivery lo paga el cliente aparte.
@@ -241,11 +239,8 @@ describe('productos del catálogo general (CU-22)', () => {
   })
 
   it('al crear manda catalogoId y varianteId, sin nombre ni costo', () => {
-    const payload = toCreatePayload(valoresValidos({ productos: [lineaCatalogo(producto, variante, 2), fila('Gorra', 1, 29000)] }))
-    expect(payload.productos).toEqual([
-      { catalogoId: producto._id, varianteId: variante._id, cantidad: 2, precioUnitario: 90000 },
-      { nombre: 'Gorra', cantidad: 1, precioUnitario: 29000 },
-    ])
+    const payload = toCreatePayload(valoresValidos({ productos: [lineaCatalogo(producto, variante, 2)] }))
+    expect(payload.productos).toEqual([{ catalogoId: producto._id, varianteId: variante._id, cantidad: 2, precioUnitario: 90000 }])
   })
 
   it('no deja pedir más de lo que hay en stock, y acepta nombres largos del catálogo', () => {

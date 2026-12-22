@@ -107,8 +107,20 @@ describe('catálogo general: vendedor (CU-21)', () => {
     expect(screen.getByText('Precio sugerido').nextElementSibling).toHaveTextContent('90.000 Gs')
     expect(screen.queryByText('25.000 Gs')).not.toBeInTheDocument()
     expect(screen.getByText('Rojo / L · agotada')).toHaveClass('line-through')
-    // Dos menús (escritorio y mobile): los dos separan el catálogo de la lista propia.
-    for (const link of screen.getAllByRole('link', { name: 'Mis productos' })) expect(link).toHaveAttribute('href', '/productos')
+    // El catálogo de la empresa es el único: no hay lista propia ni forma de crear productos.
+    expect(screen.queryByRole('link', { name: 'Mis productos' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Nuevo producto/ })).not.toBeInTheDocument()
+  })
+
+  it('las pantallas de productos por vendedor ya no existen, tampoco para el admin', async () => {
+    const vendedor = renderApp('/productos', { usuario: makeUsuario('VENDEDOR') })
+    expect(await screen.findByRole('heading', { name: /no encontr|no existe/i })).toBeInTheDocument()
+    vendedor.unmount()
+    renderApp('/admin/productos', { usuario: makeUsuario('ADMIN') })
+    expect(await screen.findByRole('heading', { name: /no encontr|no existe/i })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Productos' })).not.toBeInTheDocument()
+    // El admin carga los productos en el catálogo.
+    for (const link of screen.getAllByRole('link', { name: 'Catálogo' })) expect(link).toHaveAttribute('href', '/admin/catalogo')
   })
 
   it('el delivery no tiene catálogo', async () => {

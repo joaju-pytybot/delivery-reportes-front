@@ -17,7 +17,6 @@ const navPorRol: Record<Rol, NavItem[]> = {
     { to: '/pedidos', label: 'Mis pedidos', icon: 'box', end: true },
     { to: '/pedidos/nuevo', label: 'Nuevo', icon: 'plus' },
     { to: '/catalogo', label: 'Catálogo', icon: 'store' },
-    { to: '/productos', label: 'Mis productos', icon: 'tag' },
     { to: '/saldo', label: 'Mi saldo', icon: 'wallet' },
     { to: '/reportes', label: 'Reportes', icon: 'file' },
   ],
@@ -31,7 +30,6 @@ const navPorRol: Record<Rol, NavItem[]> = {
     { to: '/admin/saldos', label: 'Saldos', icon: 'wallet' },
     { to: '/admin/zonas', label: 'Zonas', icon: 'map' },
     { to: '/admin/catalogo', label: 'Catálogo', icon: 'store' },
-    { to: '/admin/productos', label: 'Productos', icon: 'tag' },
     { to: '/admin/usuarios', label: 'Usuarios', icon: 'users' },
     { to: '/reportes', label: 'Reportes', icon: 'file' },
   ],
@@ -111,7 +109,7 @@ export function AppLayout() {
                 className={({ isActive }) =>
                   cn(
                     'flex min-h-16 flex-col items-center justify-center gap-1 font-semibold transition-colors',
-                    // El admin tiene 8 secciones: en 375 px los nombres no entran a 11 px.
+                    // El admin tiene 7 secciones: en 375 px los nombres no entran a 11 px.
                     items.length > 6 ? 'text-[10px] tracking-tighter' : 'text-[11px]',
                     isActive ? 'text-naranja-700' : 'text-gris',
                   )

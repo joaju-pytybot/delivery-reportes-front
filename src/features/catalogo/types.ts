@@ -1,6 +1,6 @@
 /**
- * Catálogo general (CU-19/20/21): productos de la empresa que cualquier vendedor puede vender.
- * No confundir con `/productos` (ProductoCatalogo), la lista privada de cada vendedor (CU-15).
+ * Catálogo general (CU-19/20/21): productos de la empresa que cualquier vendedor puede vender. Los
+ * carga el admin y son los únicos que puede llevar un pedido.
  */
 
 /** Variante con stock propio (talla, color…). Un producto sin variantes tiene una sola: "Único". */

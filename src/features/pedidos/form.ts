@@ -51,30 +51,23 @@ const pedidoBase = z.object({
     .array(
       z
         .object({
-          // En las líneas del catálogo general el nombre lo pone el servidor ("Remera - Rojo / M", hasta 233).
+          /** Solo para mostrar: lo pone el servidor ("Remera - Rojo / M"). */
           nombre: z.string(),
           cantidad: entero(1, 10_000, 'una cantidad'),
           precioUnitario: entero(0, 1_000_000_000, 'un precio'),
-          /** Producto del catálogo del vendedor ('' = escrito a mano). */
-          productoId: z.string(),
           costoUnitario: costoOpcional,
-          /** Catálogo general (CU-22): producto y variante, siempre juntos ('' = no es del catálogo). */
+          /** Producto y variante del catálogo (CU-22), siempre juntos ('' = línea escrita a mano de un pedido viejo). */
           catalogoId: z.string(),
           varianteId: z.string(),
           /** Solo para avisar en el front cuántas quedan al elegirla (NaN = no se sabe, p. ej. al editar). */
           stockDisponible: z.custom<number>((value) => typeof value === 'number'),
         })
         .superRefine((item, ctx) => {
-          if (item.catalogoId) {
-            if (Number.isFinite(item.stockDisponible) && item.cantidad > item.stockDisponible)
-              ctx.addIssue({ code: 'custom', path: ['cantidad'], message: item.stockDisponible === 0 ? 'No hay stock' : `Quedan ${item.stockDisponible}` })
-            return
-          }
-          const nombre = requerido(150, 'El producto').safeParse(item.nombre)
-          if (!nombre.success) ctx.addIssue({ code: 'custom', path: ['nombre'], message: nombre.error.issues[0].message })
+          if (Number.isFinite(item.stockDisponible) && item.cantidad > item.stockDisponible)
+            ctx.addIssue({ code: 'custom', path: ['cantidad'], message: item.stockDisponible === 0 ? 'No hay stock' : `Quedan ${item.stockDisponible}` })
         }),
     )
-    .min(1, 'Agregá al menos un producto')
+    .min(1, 'Agregá al menos un producto del catálogo')
     .max(100, 'Máximo 100 productos'),
   observaciones: z.string().trim().max(2000, 'Máximo 2000 caracteres'),
   /** Cómo paga el cliente (CU-11); en un pago mixto, cuánto le transfiere al vendedor (NaN = vacío). */
@@ -103,10 +96,6 @@ type EntregaForm = PedidoFormValues['ubicacionEntrega']
 
 export const CAMPOS_PEDIDO = Object.keys(pedidoBase.shape)
 
-export function productoVacio(): PedidoFormValues['productos'][number] {
-  return { nombre: '', cantidad: 1, precioUnitario: Number.NaN, productoId: '', costoUnitario: Number.NaN, catalogoId: '', varianteId: '', stockDisponible: Number.NaN }
-}
-
 /**
  * Línea del catálogo general (CU-22): el precio arranca en el sugerido (es libre) y el costo es el
  * precio a vendedores, solo para la vista previa (el servidor pone el suyo).
@@ -120,7 +109,6 @@ export function lineaCatalogo(
     nombre: variante.nombre === VARIANTE_UNICA ? producto.nombre : `${producto.nombre} - ${variante.nombre}`,
     cantidad,
     precioUnitario: producto.precioSugerido ?? Number.NaN,
-    productoId: '',
     costoUnitario: producto.precioProveedor,
     catalogoId: producto._id,
     varianteId: variante._id,
@@ -135,7 +123,7 @@ export function pedidoFormDefaults(): PedidoFormValues {
     nombreCliente: '',
     contactoCliente: '',
     ubicacionEntrega: { direccion: '' },
-    productos: [productoVacio()],
+    productos: [],
     observaciones: '',
     metodoCobro: 'CONTRAENTREGA',
     montoTransferencia: Number.NaN,
@@ -151,13 +139,11 @@ export function pedidoToForm(pedido: Pedido): PedidoFormValues {
     nombreCliente: pedido.nombreCliente,
     contactoCliente: pedido.contactoCliente,
     ubicacionEntrega: { direccion: pedido.ubicacionEntrega.direccion },
-    // Las líneas del catálogo general conservan catalogoId y varianteId: si se reenvían sin ellos, el
-    // servidor las toma como escritas a mano y devuelve esas unidades al stock.
-    productos: pedido.productos.map(({ nombre, cantidad, precioUnitario, productoId, costoUnitario, catalogoId, varianteId }) => ({
+    // Las líneas del catálogo conservan catalogoId y varianteId: sin ellos el servidor las rechaza.
+    productos: pedido.productos.map(({ nombre, cantidad, precioUnitario, costoUnitario, catalogoId, varianteId }) => ({
       nombre,
       cantidad,
       precioUnitario,
-      productoId: productoId ?? '',
       costoUnitario: costoUnitario ?? Number.NaN,
       catalogoId: catalogoId ?? '',
       varianteId: varianteId ?? '',
@@ -181,15 +167,14 @@ export function entregaToPayload({ direccion }: EntregaForm): Ubicacion {
 }
 
 function productosToPayload(productos: PedidoFormValues['productos']): ProductoPayload[] {
-  return productos.map(({ nombre, cantidad, precioUnitario, productoId, costoUnitario, catalogoId, varianteId }) =>
-    // Catálogo general: sin nombre ni costo (los pone el servidor) y nunca con productoId.
+  return productos.map(({ nombre, cantidad, precioUnitario, costoUnitario, catalogoId, varianteId }) =>
+    // Del catálogo: sin nombre ni costo, los pone el servidor. Con nombre solo va lo que un pedido viejo ya tenía.
     catalogoId && varianteId
       ? { catalogoId, varianteId, cantidad, precioUnitario }
       : {
-          nombre: nombre.trim(),
+          nombre,
           cantidad,
           precioUnitario,
-          ...(productoId ? { productoId } : {}),
           ...(Number.isFinite(costoUnitario) ? { costoUnitario } : {}),
         },
   )

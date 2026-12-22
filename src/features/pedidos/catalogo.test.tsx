@@ -36,9 +36,8 @@ describe('pedido con productos del catálogo general (CU-22)', () => {
     await user.type(cantidad, '2')
     await user.click(within(dialog).getByRole('button', { name: 'Agregar al pedido' }))
 
-    // Reemplaza la fila vacía inicial: nombre fijo, precio sugerido y costo de la empresa.
+    // Queda en el pedido: nombre fijo, precio sugerido y costo de la empresa.
     expect(await screen.findByText('Remera - Rojo / M')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Producto 1')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Precio de venta')).toHaveValue('90.000')
     expect(screen.getByLabelText('Tu costo')).toHaveValue('40.000')
 
@@ -56,6 +55,40 @@ describe('pedido con productos del catálogo general (CU-22)', () => {
     await user.click(screen.getByRole('button', { name: 'Crear pedido' }))
     await screen.findByText(/Pedido #90 creado/)
     expect(router.state.location.pathname).toBe('/pedidos/6737c000c2b4e8a1d4f00999')
+  })
+
+  it('el admin edita un pedido viejo: conserva la línea escrita a mano y lo nuevo sale del catálogo', async () => {
+    const viejo = makePedido({ zonaId: zona._id, productos: [{ nombre: 'Router', cantidad: 2, precioUnitario: 155000, costoUnitario: 100000 }] })
+    let body: Record<string, unknown> | undefined
+    server.use(
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([zona]))),
+      http.get(`${API}/pedidos/:id`, () => HttpResponse.json(viejo)),
+      http.get(`${API}/catalogo`, () => HttpResponse.json(paginated([remera]))),
+      http.get(`${API}/catalogo/:id`, () => HttpResponse.json(remera)),
+      http.patch(`${API}/pedidos/:id`, async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>
+        return HttpResponse.json(viejo)
+      }),
+    )
+    const { user } = renderApp(`/admin/pedidos/${viejo._id}/editar`, { usuario: makeUsuario('ADMIN') })
+
+    expect(await screen.findByText('Fuera del catálogo')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: /Producto/ })).not.toBeInTheDocument()
+    const cantidad = screen.getByLabelText('Cantidad')
+    await user.clear(cantidad)
+    await user.type(cantidad, '3')
+    await user.click(screen.getByRole('button', { name: 'Agregar producto' }))
+    await user.click(await screen.findByRole('button', { name: /^Remera/ }))
+    await user.click(await screen.findByRole('button', { name: 'Agregar al pedido' }))
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+
+    await screen.findByText('Cambios guardados.')
+    expect(body).toEqual({
+      productos: [
+        { nombre: 'Router', cantidad: 3, precioUnitario: 155000, costoUnitario: 100000 },
+        { catalogoId: remera._id, varianteId: remera.variantes[0]._id, cantidad: 1, precioUnitario: 90000 },
+      ],
+    })
   })
 
   it('el admin ve la ganancia de la empresa en el detalle ("—" si no hay precio de compra)', async () => {

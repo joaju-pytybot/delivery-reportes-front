@@ -23,11 +23,9 @@ export interface Producto {
   nombre: string
   cantidad: number
   precioUnitario: number
-  /** Vínculo al catálogo del vendedor (CU-15). */
-  productoId?: string
-  /** Costo de compra del vendedor; el delivery nunca lo recibe. En el catálogo general es el precio a vendedores. */
+  /** Costo del vendedor (el precio a vendedores del catálogo); el delivery nunca lo recibe. */
   costoUnitario?: number
-  /** Catálogo general (CU-22): siempre juntos y nunca con productoId. Hay que reenviarlos al editar. */
+  /** Catálogo general (CU-22): siempre juntos. Solo faltan en las líneas viejas, escritas a mano. Hay que reenviarlos al editar. */
   catalogoId?: string
   varianteId?: string
   /** Proveedor de la línea del catálogo general; no llega al delivery. */
@@ -37,11 +35,12 @@ export interface Producto {
 }
 
 /**
- * Línea que se envía al crear o editar. En las del catálogo general no va `nombre`: lo pone el
- * servidor junto con el costo y el proveedor (lo que se envíe de eso se ignora).
+ * Línea que se envía al crear o editar. Es siempre del catálogo, sin `nombre`: lo pone el servidor junto
+ * con el costo y el proveedor. La que va con `nombre` es una línea escrita a mano que un pedido viejo ya
+ * tenía: la API la reconoce por el nombre y no acepta nuevas.
  */
 export type ProductoPayload = Pick<Producto, 'cantidad' | 'precioUnitario'> &
-  ({ nombre: string; productoId?: string; costoUnitario?: number } | { catalogoId: string; varianteId: string })
+  ({ catalogoId: string; varianteId: string } | { nombre: string; costoUnitario?: number })
 
 /** Boleta de depósito de la transportadora (CU-17), guardada en R2 y leída con URL firmada. */
 export interface Boleta {

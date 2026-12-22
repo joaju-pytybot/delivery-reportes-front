@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   Controller,
   useFieldArray,
@@ -7,9 +7,7 @@ import {
   useWatch,
   type Control,
   type FieldErrors,
-  type UseFormGetValues,
   type UseFormRegister,
-  type UseFormSetValue,
 } from 'react-hook-form'
 import { Button } from '@/components/ui/Button'
 import { Card, CardSection } from '@/components/ui/Card'
@@ -23,12 +21,11 @@ import { useZonasActivas, type Zona } from '@/features/zonas/api'
 import { ApiError } from '@/lib/api/client'
 import { applyApiErrors } from '@/lib/api/errors'
 import { formatGs, formatNumero } from '@/lib/format'
-import { CAMPOS_PEDIDO, calcularMontos, crearPedidoSchema, ganancia, lineaCatalogo, productoVacio, type PedidoFormValues } from '../form'
+import { CAMPOS_PEDIDO, calcularMontos, crearPedidoSchema, ganancia, lineaCatalogo, type PedidoFormValues } from '../form'
 import { etiquetaDelivery } from '../cobro'
 import { enlaceMapa, normalizarEntrega, UBICACION_RETIRO } from '../ubicacion'
 import { CatalogoPicker } from './CatalogoPicker'
 import { MetodoCobroSelector } from './MetodoCobroSelector'
-import { ProductoCombobox } from './ProductoCombobox'
 
 /** Zona histórica del pedido en edición (puede estar inactiva y conserva su tarifa). */
 export interface ZonaActual {
@@ -87,8 +84,6 @@ export function PedidoForm({ defaultValues, zonaActual, envioAparte = true, subm
     control,
     handleSubmit,
     setError,
-    setValue,
-    getValues,
     formState: { errors, isSubmitting },
   } = useForm<PedidoFormValues>({ resolver: zodResolver(crearPedidoSchema(costoDelivery, envioAparte)), defaultValues, mode: 'onTouched' })
 
@@ -158,11 +153,8 @@ export function PedidoForm({ defaultValues, zonaActual, envioAparte = true, subm
           control={control}
           register={register}
           errors={errors}
-          setValue={setValue}
-          getValues={getValues}
           envioAparte={envioAparte}
-          // El vendedor usa su catálogo; el admin, el del vendedor elegido (con "Yo" no hay catálogo).
-          catalogo={usuario.rol === 'VENDEDOR' ? 'propio' : admin ? 'del-vendedor-elegido' : 'ninguno'}
+          esVendedor={usuario.rol === 'VENDEDOR'}
           catalogoInicial={catalogoInicial}
         />
 
@@ -270,136 +262,77 @@ function AvisoTransportadora({ control, opciones }: { control: Control<PedidoFor
   )
 }
 
-type Catalogo = 'propio' | 'del-vendedor-elegido' | 'ninguno'
-
+/** CU-22: los productos salen siempre del catálogo de la empresa, sea quien sea el que carga el pedido. */
 function ProductosSection({
   control,
   register,
   errors,
-  setValue,
-  getValues,
   envioAparte,
-  catalogo,
+  esVendedor,
   catalogoInicial,
 }: {
   control: Control<PedidoFormValues>
   register: UseFormRegister<PedidoFormValues>
   errors: FieldErrors<PedidoFormValues>
-  setValue: UseFormSetValue<PedidoFormValues>
-  getValues: UseFormGetValues<PedidoFormValues>
   envioAparte: boolean
-  catalogo: Catalogo
+  esVendedor: boolean
   catalogoInicial?: string
 }) {
-  const { fields, append, remove, update } = useFieldArray({ control, name: 'productos' })
-  // Catálogo general (CU-22): se abre solo si se llegó desde "Vender".
+  const { fields, append, remove } = useFieldArray({ control, name: 'productos' })
+  // Se abre solo si se llegó desde "Vender".
   const [picker, setPicker] = useState<{ productoInicialId?: string } | null>(catalogoInicial ? { productoInicialId: catalogoInicial } : null)
-
-  function agregarDelCatalogo(linea: PedidoFormValues['productos'][number]) {
-    const actuales = getValues('productos')
-    const vacia = actuales.length === 1 && !actuales[0].catalogoId && !actuales[0].nombre.trim() && !Number.isFinite(actuales[0].precioUnitario)
-    // La fila vacía con la que arranca el formulario se reemplaza en vez de quedar sobrando.
-    if (vacia) update(0, linea)
-    else append(linea)
-    setPicker(null)
-  }
-  const [productos, vendedorId] = useWatch({ control, name: ['productos', 'vendedorId'] })
-  const habilitado = catalogo === 'propio' || (catalogo === 'del-vendedor-elegido' && Boolean(vendedorId))
-
-  // Si el admin cambia de vendedor, los productos elegidos del catálogo anterior dejan de valer.
-  const vendedorPrevio = useRef(vendedorId)
-  useEffect(() => {
-    if (vendedorPrevio.current === vendedorId) return
-    vendedorPrevio.current = vendedorId
-    getValues('productos').forEach((item, index) => {
-      if (item.productoId) setValue(`productos.${index}.productoId`, '', { shouldDirty: true })
-    })
-  }, [vendedorId, getValues, setValue])
+  const productos = useWatch({ control, name: 'productos' })
+  const errorLista = errors.productos?.root?.message ?? errors.productos?.message
 
   return (
     <CardSection
       title="Productos"
       action={
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="secondary" size="sm" onClick={() => setPicker({})} disabled={fields.length >= 100}>
-            <Icon name="store" className="size-4" /> Desde el catálogo
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => append(productoVacio())} disabled={fields.length >= 100}>
-            <Icon name="plus" className="size-4" /> Agregar
-          </Button>
-        </div>
+        <Button variant="secondary" size="sm" onClick={() => setPicker({})} disabled={fields.length >= 100}>
+          <Icon name="plus" className="size-4" /> Agregar producto
+        </Button>
       }
     >
       {picker && (
         <CatalogoPicker
           productoInicialId={picker.productoInicialId}
-          etiquetaCosto={catalogo === 'propio' ? 'Tu costo' : 'Costo vendedor'}
+          etiquetaCosto={esVendedor ? 'Tu costo' : 'Costo vendedor'}
           onClose={() => setPicker(null)}
-          onElegir={(producto, variante, cantidad) => agregarDelCatalogo(lineaCatalogo(producto, variante, cantidad))}
+          onElegir={(producto, variante, cantidad) => {
+            append(lineaCatalogo(producto, variante, cantidad))
+            setPicker(null)
+          }}
         />
       )}
       <p className="mb-3 text-xs text-gris">
+        Los productos salen del <strong className="font-semibold text-tinta">catálogo de la empresa</strong>: descuentan stock y su costo es fijo.{' '}
         <strong className="font-semibold text-tinta">Precio de venta:</strong> {envioAparte
           ? 'lo que vale el producto por unidad, sin el envío: el delivery de la zona se suma aparte y lo paga el cliente.'
-          : 'lo que paga el cliente por unidad. Este pedido se cargó con el envío incluido en el precio y lo conserva: el delivery se descuenta al rendir.'}{' '}
-        <strong className="font-semibold text-tinta">Costo:</strong> lo que te cuesta a vos por unidad; es opcional, solo sirve para calcular la ganancia ({envioAparte ? 'venta − costo' : 'venta − delivery − costo'}) y el delivery no lo ve.{' '}
-        Los productos <strong className="font-semibold text-tinta">del catálogo</strong> de la empresa descuentan stock y su costo es fijo.
+          : 'lo que paga el cliente por unidad. Este pedido se cargó con el envío incluido en el precio y lo conserva: el delivery se descuenta al rendir.'}
       </p>
+      {fields.length === 0 && (
+        <p className="rounded-xl border border-dashed border-linea px-3 py-6 text-center text-sm text-gris">Todavía no agregaste productos.</p>
+      )}
       <ul className="space-y-3">
         {fields.map((field, index) => {
           const fila = errors.productos?.[index]
           const item = productos?.[index]
           const subtotal = item && Number.isFinite(item.cantidad) && Number.isFinite(item.precioUnitario) ? item.cantidad * item.precioUnitario : null
-          const delCatalogo = Boolean(item?.catalogoId ?? field.catalogoId)
+          // Los pedidos viejos pueden tener líneas escritas a mano: se conservan, con su costo editable.
+          const delCatalogo = Boolean(field.catalogoId)
           return (
             <li key={field.id} className="rounded-xl border border-linea bg-crema/40 p-3">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-[88px_minmax(0,1fr)_minmax(0,1fr)]">
-                {delCatalogo ? (
-                  <div className="col-span-full space-y-1">
-                    <p className="text-sm font-semibold text-tinta">Producto {index + 1}</p>
-                    <p className="flex min-h-11 flex-wrap items-center gap-2 rounded-xl border border-linea bg-white px-3.5 py-2 text-sm">
-                      <span className="font-semibold">{item?.nombre ?? field.nombre}</span>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-celeste-50 px-2 py-0.5 text-xs font-semibold text-azul">
-                        <Icon name="store" className="size-3.5" /> Catálogo de la empresa
-                      </span>
-                    </p>
-                  </div>
-                ) : (
-                <Controller
-                  control={control}
-                  name={`productos.${index}.nombre`}
-                  render={({ field: nombre }) => (
-                    <Field label={`Producto ${index + 1}`} error={fila?.nombre?.message} className="col-span-full">
-                      {(a11y) => (
-                        <ProductoCombobox
-                          a11y={a11y}
-                          ref={nombre.ref}
-                          name={nombre.name}
-                          value={nombre.value}
-                          onBlur={nombre.onBlur}
-                          habilitado={habilitado}
-                          vendedorId={catalogo === 'del-vendedor-elegido' ? vendedorId : undefined}
-                          onChange={(valor) => {
-                            nombre.onChange(valor)
-                            // Cambiar el nombre de uno del catálogo lo desvincula (precio y costo quedan).
-                            if (getValues(`productos.${index}.productoId`)) setValue(`productos.${index}.productoId`, '', { shouldDirty: true })
-                          }}
-                          onElegir={(producto) => {
-                            const opciones = { shouldDirty: true, shouldValidate: true }
-                            nombre.onChange(producto.nombre)
-                            setValue(`productos.${index}.productoId`, producto._id, opciones)
-                            setValue(`productos.${index}.precioUnitario`, producto.precioVenta, opciones)
-                            setValue(`productos.${index}.costoUnitario`, producto.costo, opciones)
-                          }}
-                        />
-                      )}
-                    </Field>
-                  )}
-                />
-                )}
+                <div className="col-span-full space-y-1">
+                  <p className="text-sm font-semibold text-tinta">Producto {index + 1}</p>
+                  <p className="flex min-h-11 flex-wrap items-center gap-2 rounded-xl border border-linea bg-white px-3.5 py-2 text-sm">
+                    <span className="font-semibold">{field.nombre}</span>
+                    {!delCatalogo && <span className="rounded-full bg-apagado-50 px-2 py-0.5 text-xs font-semibold text-apagado">Fuera del catálogo</span>}
+                  </p>
+                </div>
                 <Field
                   label="Cantidad"
-                  hint={delCatalogo && Number.isFinite(item?.stockDisponible) ? `Hay ${formatNumero(item!.stockDisponible)}` : undefined}
+                  hint={Number.isFinite(item?.stockDisponible) ? `Hay ${formatNumero(item!.stockDisponible)}` : undefined}
                   error={fila?.cantidad?.message}
                 >
                   {(a11y) => (
@@ -418,11 +351,11 @@ function ProductosSection({
                 {delCatalogo ? (
                   // El costo de una línea del catálogo es el precio a vendedores: lo fija el servidor.
                   <Field
-                    label={catalogo === 'propio' ? 'Tu costo' : 'Costo del vendedor'}
-                    hint={catalogo === 'propio' ? 'Lo que le pagás a la empresa.' : 'Precio a vendedores.'}
+                    label={esVendedor ? 'Tu costo' : 'Costo del vendedor'}
+                    hint={esVendedor ? 'Lo que le pagás a la empresa.' : 'Precio a vendedores.'}
                     className="col-span-2 sm:col-span-1"
                   >
-                    {(a11y) => <MoneyInput {...a11y} value={item?.costoUnitario ?? field.costoUnitario} onChange={() => undefined} readOnly disabled />}
+                    {(a11y) => <MoneyInput {...a11y} value={field.costoUnitario} onChange={() => undefined} readOnly disabled />}
                   </Field>
                 ) : (
                   <Controller
@@ -437,30 +370,23 @@ function ProductosSection({
                 )}
               </div>
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span className="flex flex-wrap items-center gap-2 text-gris">
+                <span className="text-gris">
                   Subtotal: <span className="tabular font-semibold text-tinta">{subtotal === null ? '—' : formatGs(subtotal)}</span>
-                  {item?.productoId && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-naranja-50 px-2 py-0.5 text-xs font-semibold text-naranja-700">
-                      <Icon name="tag" className="size-3.5" /> Del catálogo
-                    </span>
-                  )}
                 </span>
-                {fields.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => remove(index)}
-                    className="flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-peligro hover:bg-peligro-50"
-                  >
-                    <Icon name="trash" className="size-4" /> Quitar
-                  </button>
-                )}
+                <button
+                  type="button"
+                  aria-label={`Quitar ${field.nombre}`}
+                  onClick={() => remove(index)}
+                  className="flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-peligro hover:bg-peligro-50"
+                >
+                  <Icon name="trash" className="size-4" /> Quitar
+                </button>
               </div>
             </li>
           )
         })}
       </ul>
-      {errors.productos?.root?.message && <p className="mt-2 text-xs font-medium text-peligro">{errors.productos.root.message}</p>}
-      {errors.productos?.message && <p className="mt-2 text-xs font-medium text-peligro">{errors.productos.message}</p>}
+      {errorLista && <p className="mt-2 text-xs font-medium text-peligro">{errorLista}</p>}
     </CardSection>
   )
 }

@@ -1,10 +1,25 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
-import { makePedido, makeToken, makeUsuario, makeZona, paginated } from '@/test/fixtures'
+import { makePedido, makeProductoGeneral, makeToken, makeUsuario, makeZona, paginated } from '@/test/fixtures'
 import { renderApp } from '@/test/renderApp'
 import { API, server } from '@/test/server'
 import type { Pedido } from '@/features/pedidos/types'
+
+/** Agrega al pedido la única variante con stock de "Remera" desde el catálogo. */
+async function agregarRemera(user: ReturnType<typeof renderApp>['user'], cantidad = '1') {
+  await user.click(screen.getByRole('button', { name: 'Agregar producto' }))
+  await user.click(await screen.findByRole('button', { name: /^Remera/ }))
+  const campo = await within(screen.getByRole('dialog')).findByLabelText('Cantidad')
+  await user.clear(campo)
+  await user.type(campo, cantidad)
+  await user.click(screen.getByRole('button', { name: 'Agregar al pedido' }))
+}
+
+const conCatalogo = (producto = makeProductoGeneral()) => [
+  http.get(`${API}/catalogo`, () => HttpResponse.json(paginated([producto]))),
+  http.get(`${API}/catalogo/:id`, () => HttpResponse.json(producto)),
+]
 
 describe('autenticación y rutas por rol', () => {
   it('sin sesión, una ruta privada lleva al login', async () => {
@@ -77,8 +92,10 @@ describe('autenticación y rutas por rol', () => {
 describe('vendedor crea un pedido (CU-03)', () => {
   it('envía el pedido sin importes y muestra el error del servidor en el campo', async () => {
     const zona = makeZona({ _id: '6737b000c2b4e8a1d4f00010', nombre: 'Luque', costoDelivery: 38000, requiereTransportadora: false })
+    const remera = makeProductoGeneral()
     let body: Record<string, unknown> | undefined
     server.use(
+      ...conCatalogo(remera),
       http.get(`${API}/zonas`, () => HttpResponse.json(paginated([zona]))),
       http.post(`${API}/pedidos`, async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>
@@ -93,12 +110,17 @@ describe('vendedor crea un pedido (CU-03)', () => {
     await user.type(await screen.findByLabelText('Nombre del cliente'), 'SR. LIMMO PIPO')
     await user.type(screen.getByLabelText('Contacto'), '0981 222 333')
     await user.selectOptions(screen.getByLabelText('Zona de entrega'), zona._id)
-    await user.type(screen.getByLabelText('Producto 1'), 'Remera')
-    const cantidad = screen.getByLabelText('Cantidad')
-    await user.clear(cantidad)
-    await user.type(cantidad, '2')
-    await user.type(screen.getByLabelText('Precio de venta'), '45000')
     await user.type(screen.getByLabelText(/Entrega: dirección o link/), 'https://www.google.com/maps/@-25.3,-57.6,17z')
+    // No hay dónde escribir un producto: sin elegir uno del catálogo el pedido no se envía.
+    expect(screen.queryByRole('textbox', { name: /Producto/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Crear pedido' }))
+    expect(await screen.findByText('Agregá al menos un producto del catálogo')).toBeInTheDocument()
+    expect(body).toBeUndefined()
+
+    await agregarRemera(user, '2')
+    const precio = screen.getByLabelText('Precio de venta')
+    await user.clear(precio)
+    await user.type(precio, '45000')
     expect(screen.getByText(/Link de Google Maps detectado/)).toBeInTheDocument()
 
     // Vista previa de importes (la calcula el front solo para mostrar).
@@ -112,7 +134,7 @@ describe('vendedor crea un pedido (CU-03)', () => {
     expect(body).toMatchObject({
       zonaId: zona._id,
       nombreCliente: 'SR. LIMMO PIPO',
-      productos: [{ nombre: 'Remera', cantidad: 2, precioUnitario: 45000 }],
+      productos: [{ catalogoId: remera._id, varianteId: remera.variantes[0]._id, cantidad: 2, precioUnitario: 45000 }],
       ubicacionRetiro: { direccion: 'Depósito central', coordenadas: { latitud: -25.413408, longitud: -57.55011 } },
       ubicacionEntrega: { direccion: 'https://www.google.com/maps/@-25.3,-57.6,17z', coordenadas: { latitud: -25.3, longitud: -57.6 } },
     })
@@ -666,27 +688,14 @@ describe('rendición de los deliverys (CU-18)', () => {
   })
 })
 
-describe('catálogo de productos (CU-15)', () => {
+describe('importes de un pedido del catálogo (CU-22)', () => {
   it('elegir un producto del catálogo completa precio y costo y muestra la ganancia', async () => {
     const zona = makeZona({ _id: '6737b000c2b4e8a1d4f00010', nombre: 'Luque', costoDelivery: 38000, requiereTransportadora: false })
-    const remera = {
-      _id: '6737d000c2b4e8a1d4f00001',
-      vendedorId: makeUsuario('VENDEDOR')._id,
-      nombre: 'Remera',
-      precioVenta: 45000,
-      costo: 30000,
-      activo: true,
-      createdAt: '2026-11-24T14:00:00.000Z',
-      updatedAt: '2026-11-24T14:00:00.000Z',
-    }
+    const remera = makeProductoGeneral({ precioProveedor: 30000, precioSugerido: 45000 })
     let body: Record<string, unknown> | undefined
     server.use(
       http.get(`${API}/zonas`, () => HttpResponse.json(paginated([zona]))),
-      http.get(`${API}/productos`, ({ request }) => {
-        const params = new URL(request.url).searchParams
-        expect(params.get('activo')).toBe('true')
-        return HttpResponse.json(paginated([remera]))
-      }),
+      ...conCatalogo(remera),
       http.post(`${API}/pedidos`, async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>
         return HttpResponse.json(makePedido({ _id: '6737c000c2b4e8a1d4f00300', numero: 62 }), { status: 201 })
@@ -698,10 +707,9 @@ describe('catálogo de productos (CU-15)', () => {
     await user.type(await screen.findByLabelText('Nombre del cliente'), 'SR. LIMMO PIPO')
     await user.type(screen.getByLabelText('Contacto'), '0981 222 333')
     await user.selectOptions(screen.getByLabelText('Zona de entrega'), zona._id)
-    await user.type(screen.getByRole('combobox', { name: 'Producto 1' }), 'Rem')
-    await user.click(await screen.findByRole('option', { name: /Remera/ }))
+    await agregarRemera(user)
     expect(screen.getByLabelText('Precio de venta')).toHaveValue('45.000')
-    expect(screen.getByText('Del catálogo')).toBeInTheDocument()
+    expect(screen.getByLabelText('Tu costo')).toHaveValue('30.000')
     const resumen = screen.getByText('Resumen').closest('div')!.parentElement!
     expect(within(resumen).getByText('Ganancia')).toBeInTheDocument()
     // Venta 45.000 − costo 30.000: el envío lo paga el cliente aparte.
@@ -719,7 +727,7 @@ describe('catálogo de productos (CU-15)', () => {
 
     expect(await screen.findByText(/Pedido #62 creado/)).toBeInTheDocument()
     expect(body).toMatchObject({
-      productos: [{ nombre: 'Remera', cantidad: 1, precioUnitario: 45000, productoId: remera._id, costoUnitario: 30000 }],
+      productos: [{ catalogoId: remera._id, varianteId: remera.variantes[0]._id, cantidad: 1, precioUnitario: 45000 }],
       montoTransferencia: 20000,
     })
     expect(body).not.toHaveProperty('pagoDirectoVendedor')

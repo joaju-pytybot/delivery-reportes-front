@@ -8,7 +8,6 @@ import { PedidoDetallePage } from '@/features/pedidos/pages/PedidoDetallePage'
 import { CatalogoAdminPage } from '@/features/catalogo/pages/CatalogoAdminPage'
 import { NuevoProductoGeneralPage } from '@/features/catalogo/pages/NuevoProductoGeneralPage'
 import { ProductoGeneralPage } from '@/features/catalogo/pages/ProductoGeneralPage'
-import { ProductosPage } from '@/features/productos/ProductosPage'
 import { AdminSaldoVendedorPage } from '@/features/saldos/AdminSaldoVendedorPage'
 import { SaldosPage } from '@/features/saldos/SaldosPage'
 
@@ -19,7 +18,6 @@ export const AdminDetallePedido = () => <PedidoDetallePage basePath="/admin/pedi
 export const AdminEditarPedido = () => <EditarPedidoPage basePath="/admin/pedidos" />
 export const Deliverys = DeliverysPage
 export const Zonas = ZonasPage
-export const Productos = ProductosPage
 export const Catalogo = CatalogoAdminPage
 export const NuevoProductoCatalogo = NuevoProductoGeneralPage
 export const DetalleProductoCatalogo = () => <ProductoGeneralPage basePath="/admin/catalogo" />
