@@ -74,3 +74,49 @@ export interface CatalogoFiltros {
 export const VARIANTE_UNICA = 'Único'
 export const MAX_VARIANTES = 100
 export const MAX_STOCK = 1_000_000
+
+/**
+ * CU-27. COMPRA suma stock e inversión; INICIAL es lo comprado antes de que existiera este registro;
+ * PERDIDA saca stock pero la plata sigue invertida; CORRECCION saca unidades que nunca se compraron.
+ */
+export type TipoMovimiento = 'COMPRA' | 'INICIAL' | 'PERDIDA' | 'CORRECCION'
+export type MotivoBaja = Extract<TipoMovimiento, 'PERDIDA' | 'CORRECCION'>
+
+export interface Movimiento {
+  _id: string
+  tipo: TipoMovimiento
+  /** Negativas en PERDIDA y CORRECCION. */
+  unidades: number
+  costoUnitario: number
+  /** Lo que suma (o resta) a la inversión; 0 en una pérdida. */
+  inversion: number
+  /** null en la inversión inicial, que es de todo el producto. */
+  varianteId: string | null
+  varianteNombre: string | null
+  fecha: string
+  nota: string
+  porNombre: string
+}
+
+/** GET /catalogo/:id/rentabilidad (solo ADMIN). Los ingresos son lo que pagan los vendedores por lo entregado. */
+export interface Rentabilidad {
+  inversion: number
+  unidadesCompradas: number
+  unidadesPerdidas: number
+  entregado: { unidades: number; ingresos: number; ganancia: number; unidadesSinCosto: number }
+  enCurso: { unidades: number; ingresos: number }
+  /** Ingresos − inversión: negativo es lo que falta recuperar. null hasta cargar la inversión inicial. */
+  resultado: number | null
+  /** Con compras, el precio de compra sale de ellas y no se edita a mano. */
+  conCompras: boolean
+  /** Producto anterior a este registro: hay que declarar una vez lo que ya se había comprado. */
+  inicialPendiente: boolean
+  inicialSugerido?: { unidades: number; costoUnitario: number | null }
+}
+
+export interface CompraInput {
+  unidades: number
+  costoUnitario: number
+  fecha?: string
+  nota?: string
+}

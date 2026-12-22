@@ -3,20 +3,53 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { apiFetch } from '@/lib/api/client'
 import type { Paginated } from '@/lib/types'
 import { fotosApi, subirFoto } from './fotos'
-import type { CatalogoFiltros, CrearProductoGeneral, EditarProductoGeneral, ProductoGeneral } from './types'
+import type {
+  CatalogoFiltros,
+  CompraInput,
+  CrearProductoGeneral,
+  EditarProductoGeneral,
+  MotivoBaja,
+  Movimiento,
+  ProductoGeneral,
+  Rentabilidad,
+} from './types'
+
+export const MOVIMIENTOS_POR_PAGINA = 10
+
+/** `costoUnitario`: lo que costó cada unidad del stock inicial. */
+interface NuevaVariante {
+  nombre: string
+  stock: number
+  costoUnitario?: number
+}
+
+interface BajaInput {
+  unidades: number
+  motivo: MotivoBaja
+  nota?: string
+}
 
 export const catalogoApi = {
   list: (filtros: CatalogoFiltros) => apiFetch<Paginated<ProductoGeneral>>('/catalogo', { query: { ...filtros } }),
   get: (id: string) => apiFetch<ProductoGeneral>(`/catalogo/${id}`),
   create: (input: CrearProductoGeneral) => apiFetch<ProductoGeneral>('/catalogo', { method: 'POST', body: input }),
   update: (id: string, input: EditarProductoGeneral) => apiFetch<ProductoGeneral>(`/catalogo/${id}`, { method: 'PATCH', body: input }),
-  agregarVariante: (id: string, input: { nombre: string; stock: number }) =>
+  agregarVariante: (id: string, input: NuevaVariante) =>
     apiFetch<ProductoGeneral>(`/catalogo/${id}/variantes`, { method: 'POST', body: input }),
   editarVariante: (id: string, varianteId: string, input: { nombre?: string; activo?: boolean }) =>
     apiFetch<ProductoGeneral>(`/catalogo/${id}/variantes/${varianteId}`, { method: 'PATCH', body: input }),
-  /** El stock solo cambia con un ajuste (positivo suma, negativo resta): es atómico y nunca queda negativo. */
-  ajustarStock: (id: string, varianteId: string, ajuste: number) =>
-    apiFetch<ProductoGeneral>(`/catalogo/${id}/variantes/${varianteId}/stock`, { method: 'POST', body: { ajuste } }),
+  /** El stock solo cambia comprando o restando (CU-20, CU-27): es atómico y nunca queda negativo. */
+  comprar: (id: string, varianteId: string, input: CompraInput) =>
+    apiFetch<ProductoGeneral>(`/catalogo/${id}/variantes/${varianteId}/compras`, { method: 'POST', body: input }),
+  restar: (id: string, varianteId: string, input: BajaInput) =>
+    apiFetch<ProductoGeneral>(`/catalogo/${id}/variantes/${varianteId}/bajas`, { method: 'POST', body: input }),
+  inversionInicial: (id: string, input: CompraInput) =>
+    apiFetch<ProductoGeneral>(`/catalogo/${id}/inversion-inicial`, { method: 'POST', body: input }),
+  corregirCompra: (id: string, movimientoId: string, input: { costoUnitario?: number; unidades?: number }) =>
+    apiFetch<ProductoGeneral>(`/catalogo/${id}/movimientos/${movimientoId}`, { method: 'PATCH', body: input }),
+  movimientos: (id: string, pagina: number) =>
+    apiFetch<Paginated<Movimiento>>(`/catalogo/${id}/movimientos`, { query: { pagina, limite: MOVIMIENTOS_POR_PAGINA } }),
+  rentabilidad: (id: string) => apiFetch<Rentabilidad>(`/catalogo/${id}/rentabilidad`),
 }
 
 export const catalogoKeys = {
@@ -24,6 +57,9 @@ export const catalogoKeys = {
   list: (filtros: CatalogoFiltros) => ['catalogo', filtros] as const,
   details: ['catalogo-producto'] as const,
   detail: (id: string) => ['catalogo-producto', id] as const,
+  // Cuelgan del detalle: los cambios de pedidos, que refrescan `details`, también los refrescan.
+  rentabilidad: (id: string) => ['catalogo-producto', id, 'rentabilidad'] as const,
+  movimientos: (id: string) => ['catalogo-producto', id, 'movimientos'] as const,
 }
 
 export function useCatalogo(filtros: CatalogoFiltros, options: { enabled?: boolean } = {}) {
@@ -44,7 +80,11 @@ function useSyncProducto() {
   const queryClient = useQueryClient()
   return (producto: ProductoGeneral) => {
     queryClient.setQueryData(catalogoKeys.detail(producto._id), producto)
-    return queryClient.invalidateQueries({ queryKey: catalogoKeys.lists })
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: catalogoKeys.lists }),
+      queryClient.invalidateQueries({ queryKey: catalogoKeys.rentabilidad(producto._id) }),
+      queryClient.invalidateQueries({ queryKey: catalogoKeys.movimientos(producto._id) }),
+    ])
   }
 }
 
@@ -60,7 +100,7 @@ export function useEditarProductoGeneral(id: string) {
 
 export function useAgregarVariante(id: string) {
   const sync = useSyncProducto()
-  return useMutation({ mutationFn: (input: { nombre: string; stock: number }) => catalogoApi.agregarVariante(id, input), onSuccess: sync })
+  return useMutation({ mutationFn: (input: NuevaVariante) => catalogoApi.agregarVariante(id, input), onSuccess: sync })
 }
 
 export function useEditarVariante(id: string) {
@@ -71,16 +111,38 @@ export function useEditarVariante(id: string) {
   })
 }
 
-/** Un 409 (sin stock suficiente, tope) significa que el dato cambió: se recarga el producto. */
-export function useAjustarStock(id: string) {
+/** CU-27 (solo ADMIN). */
+export function useRentabilidad(id: string) {
+  return useQuery({ queryKey: catalogoKeys.rentabilidad(id), queryFn: () => catalogoApi.rentabilidad(id) })
+}
+
+export function useMovimientos(id: string, pagina: number) {
+  return useQuery({
+    queryKey: [...catalogoKeys.movimientos(id), pagina],
+    queryFn: () => catalogoApi.movimientos(id, pagina),
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Un error (sin stock suficiente, ya cargado por otro admin) suele ser que el dato cambió: se recarga. */
+function useMovimiento<Input>(id: string, mutationFn: (input: Input) => Promise<ProductoGeneral>) {
   const sync = useSyncProducto()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ varianteId, ajuste }: { varianteId: string; ajuste: number }) => catalogoApi.ajustarStock(id, varianteId, ajuste),
+    mutationFn,
     onSuccess: sync,
     onError: () => void queryClient.invalidateQueries({ queryKey: catalogoKeys.detail(id) }),
   })
 }
+
+export const useComprar = (id: string, varianteId: string) => useMovimiento(id, (input: CompraInput) => catalogoApi.comprar(id, varianteId, input))
+
+export const useRestarStock = (id: string, varianteId: string) => useMovimiento(id, (input: BajaInput) => catalogoApi.restar(id, varianteId, input))
+
+export const useInversionInicial = (id: string) => useMovimiento(id, (input: CompraInput) => catalogoApi.inversionInicial(id, input))
+
+export const useCorregirCompra = (id: string, movimientoId: string) =>
+  useMovimiento(id, (input: { costoUnitario?: number; unidades?: number }) => catalogoApi.corregirCompra(id, movimientoId, input))
 
 /** Avance de una subida de varias fotos: cuál va y en qué paso está. */
 export interface AvanceFotos {

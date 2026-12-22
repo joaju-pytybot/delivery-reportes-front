@@ -47,6 +47,8 @@ describe('catálogo general: admin (CU-19, CU-20)', () => {
     await user.type(screen.getAllByLabelText('Stock')[0], '5')
     await user.click(screen.getByRole('button', { name: /Agregar variante/ }))
     await user.type(screen.getByLabelText('Variante 2'), 'Rojo / L')
+    // 5 × 25.000: el stock inicial es la primera compra.
+    expect(screen.getByText(/Inversión inicial/)).toHaveTextContent('125.000 Gs')
     await user.click(screen.getByRole('button', { name: 'Guardar producto' }))
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/admin/catalogo/6767d000c2b4e8a1d4f00099'))
@@ -60,37 +62,6 @@ describe('catálogo general: admin (CU-19, CU-20)', () => {
         { nombre: 'Rojo / L', stock: 0 },
       ],
     })
-  })
-
-  it('suma y resta stock con ajustes, y muestra el 409 de stock insuficiente', async () => {
-    let producto: ProductoGeneral = makeProductoGeneral()
-    const ajustes: unknown[] = []
-    server.use(
-      http.get(`${API}/catalogo/:id`, () => HttpResponse.json(producto)),
-      http.post(`${API}/catalogo/:id/variantes/:varianteId/stock`, async ({ request, params }) => {
-        const { ajuste } = (await request.json()) as { ajuste: number }
-        ajustes.push({ varianteId: params.varianteId, ajuste })
-        if (ajuste < -100) return HttpResponse.json({ error: 'No hay stock suficiente' }, { status: 409 })
-        producto = { ...producto, variantes: producto.variantes.map((v) => (v._id === params.varianteId ? { ...v, stock: v.stock + ajuste } : v)) }
-        return HttpResponse.json(producto)
-      }),
-    )
-    const { user } = renderApp(`/admin/catalogo/${producto._id}`, { usuario: admin })
-
-    await user.click(await screen.findByRole('button', { name: 'Sumar una unidad a Rojo / M' }))
-    expect(await screen.findByText('6')).toBeInTheDocument()
-    // Rojo / L está agotada: no se puede restar.
-    expect(screen.getByRole('button', { name: 'Restar una unidad a Rojo / L' })).toBeDisabled()
-
-    await user.click(screen.getByRole('button', { name: 'Ajustar el stock de Rojo / M' }))
-    const dialog = await screen.findByRole('dialog')
-    await user.type(within(dialog).getByLabelText('Unidades'), '4')
-    await user.click(within(dialog).getByRole('button', { name: /Restar/ }))
-    expect(await screen.findByText('Restadas 4 unidades a Rojo / M.')).toBeInTheDocument()
-    expect(ajustes).toEqual([
-      { varianteId: '6767d000c2b4e8a1d4f00002', ajuste: 1 },
-      { varianteId: '6767d000c2b4e8a1d4f00002', ajuste: -4 },
-    ])
   })
 })
 

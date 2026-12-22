@@ -21,6 +21,8 @@ import { MAX_VARIANTES, type ProductoGeneral } from '../types'
 interface Props {
   /** Al editar: solo datos y precios (variantes y stock se manejan aparte, CU-20). */
   producto?: ProductoGeneral
+  /** Con compras registradas, el precio de compra sale de ellas (CU-27). */
+  precioCompraFijo?: boolean
   formId: string
   onSubmit: (values: ProductoGeneralValues) => Promise<unknown>
   /** Botones; en un diálogo van en el footer usando `form={formId}`. */
@@ -34,7 +36,7 @@ const precioCampos = [
 ] as const
 
 /** CU-19: alta y edición de un producto del catálogo general (solo ADMIN). */
-export function ProductoGeneralForm({ producto, formId, onSubmit, footer }: Props) {
+export function ProductoGeneralForm({ producto, precioCompraFijo, formId, onSubmit, footer }: Props) {
   const [formError, setFormError] = useState<string | null>(null)
   const {
     register,
@@ -44,9 +46,16 @@ export function ProductoGeneralForm({ producto, formId, onSubmit, footer }: Prop
     formState: { errors, isSubmitting },
   } = useForm<ProductoGeneralValues>({ resolver: zodResolver(productoGeneralSchema), defaultValues: productoGeneralDefaults(producto) })
   const variantes = useFieldArray({ control, name: 'variantes' })
-  const [conVariantes, precioCompra, precioProveedor, precioSugerido] = useWatch({ control, name: ['conVariantes', 'precioCompra', 'precioProveedor', 'precioSugerido'] })
+  const [conVariantes, precioCompra, precioProveedor, precioSugerido, stock, stockVariantes] = useWatch({
+    control,
+    name: ['conVariantes', 'precioCompra', 'precioProveedor', 'precioSugerido', 'stock', 'variantes'],
+  })
   const margen = Number.isFinite(precioProveedor) && Number.isFinite(precioCompra) ? margenEmpresa({ precioProveedor, precioCompra }) : null
   const ganancia = Number.isFinite(precioProveedor) && Number.isFinite(precioSugerido) ? gananciaVendedor({ precioProveedor, precioSugerido }) : null
+
+  // El stock con el que se crea es la primera compra.
+  const unidadesIniciales = conVariantes ? stockVariantes.reduce((total, variante) => total + (variante.stock || 0), 0) : stock || 0
+  const inversionInicial = !producto && unidadesIniciales > 0 && Number.isFinite(precioCompra) ? unidadesIniciales * precioCompra : null
 
   const submit = handleSubmit(async (values) => {
     setFormError(null)
@@ -74,18 +83,21 @@ export function ProductoGeneralForm({ producto, formId, onSubmit, footer }: Prop
       <fieldset className="space-y-3">
         <legend className="mb-2 text-sm font-semibold text-tinta">Precios</legend>
         <div className="grid gap-4 sm:grid-cols-3">
-          {precioCampos.map(({ name, label, hint }) => (
-            <Controller
-              key={name}
-              control={control}
-              name={name}
-              render={({ field, fieldState }) => (
-                <Field label={label} hint={hint} error={fieldState.error?.message}>
-                  {(a11y) => <MoneyInput {...a11y} ref={field.ref} name={field.name} value={field.value} onChange={field.onChange} onBlur={field.onBlur} />}
-                </Field>
-              )}
-            />
-          ))}
+          {precioCampos.map(({ name, label, hint }) => {
+            const fijo = name === 'precioCompra' && precioCompraFijo
+            return (
+              <Controller
+                key={name}
+                control={control}
+                name={name}
+                render={({ field, fieldState }) => (
+                  <Field label={label} hint={fijo ? 'Sale de las compras: se corrige en el historial.' : hint} error={fieldState.error?.message}>
+                    {(a11y) => <MoneyInput {...a11y} ref={field.ref} name={field.name} value={field.value} onChange={field.onChange} onBlur={field.onBlur} disabled={fijo} />}
+                  </Field>
+                )}
+              />
+            )
+          })}
         </div>
         {(margen !== null || ganancia !== null) && (
           <p className="tabular rounded-xl bg-crema/60 px-3 py-2 text-sm text-gris">
@@ -171,9 +183,14 @@ export function ProductoGeneralForm({ producto, formId, onSubmit, footer }: Prop
               </Button>
             </div>
           ) : (
-            <Field label="Stock inicial" hint="Unidades disponibles. Después se ajusta sumando o restando." error={errors.stock?.message} className="max-w-48">
+            <Field label="Stock inicial" hint="Unidades disponibles. Después cambia con las compras y las ventas." error={errors.stock?.message} className="max-w-48">
               {(a11y) => <Input {...a11y} type="number" inputMode="numeric" min={0} step={1} className="tabular text-right" {...register('stock', { valueAsNumber: true })} />}
             </Field>
+          )}
+          {inversionInicial !== null && (
+            <p className="tabular rounded-xl bg-crema/60 px-3 py-2 text-sm text-gris">
+              Inversión inicial: <strong className="text-tinta">{formatGs(inversionInicial)}</strong>. Queda registrada como la primera compra.
+            </p>
           )}
         </fieldset>
       )}

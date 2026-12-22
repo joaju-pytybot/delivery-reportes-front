@@ -5,29 +5,29 @@ import { cn } from '@/components/ui/cn'
 import { ConfirmDialog, Dialog } from '@/components/ui/Dialog'
 import { Field, FormError, Input } from '@/components/ui/Field'
 import { Icon } from '@/components/ui/Icon'
+import { MoneyInput } from '@/components/ui/MoneyInput'
 import { useToast } from '@/components/ui/useToast'
 import { getErrorMessage } from '@/lib/api/client'
-import { formatNumero } from '@/lib/format'
-import { useAgregarVariante, useAjustarStock, useEditarVariante } from '../api'
+import { formatGs, formatNumero } from '@/lib/format'
+import { useAgregarVariante, useEditarVariante, useRentabilidad } from '../api'
 import { mismoNombre, nombreVariante, stockSchema } from '../form'
-import { MAX_STOCK, MAX_VARIANTES, VARIANTE_UNICA, type ProductoGeneral, type Variante } from '../types'
+import { MAX_VARIANTES, VARIANTE_UNICA, type ProductoGeneral, type Variante } from '../types'
+import { ComprarDialog, InversionInicialDialog, RestarDialog } from './ComprasDialogs'
 
-type Dialogo = { tipo: 'agregar' } | { tipo: 'renombrar'; variante: Variante } | { tipo: 'ajustar'; variante: Variante } | { tipo: 'archivar'; variante: Variante }
+type Dialogo = { tipo: 'agregar' } | { tipo: 'renombrar'; variante: Variante } | { tipo: 'comprar' | 'restar'; variante: Variante } | { tipo: 'archivar'; variante: Variante }
 
 /**
- * CU-20 (ADMIN): variantes con su stock. El stock nunca se escribe: se suma o resta (ajuste atómico),
- * así dos cambios a la vez no se pisan ni lo dejan negativo.
+ * CU-20 (ADMIN): variantes con su stock. El stock nunca se escribe: sube con una compra y baja con un
+ * motivo (CU-27), así dos cambios a la vez no se pisan ni lo dejan negativo y la inversión queda al día.
  */
 export function VariantesAdmin({ producto }: { producto: ProductoGeneral }) {
   const toast = useToast()
-  const ajustar = useAjustarStock(producto._id)
+  const rentabilidad = useRentabilidad(producto._id)
+  // Sin la inversión inicial la API no acepta movimientos: se pide antes.
+  const inicialPendiente = rentabilidad.data?.inicialPendiente ?? false
   const editar = useEditarVariante(producto._id)
   const [dialogo, setDialogo] = useState<Dialogo | null>(null)
   const soloUnica = producto.variantes.length === 1 && producto.variantes[0].nombre === VARIANTE_UNICA
-
-  function ajusteRapido(variante: Variante, ajuste: number) {
-    ajustar.mutate({ varianteId: variante._id, ajuste }, { onError: (error) => toast.error(getErrorMessage(error)) })
-  }
 
   function reactivar(variante: Variante) {
     editar.mutate(
@@ -47,7 +47,7 @@ export function VariantesAdmin({ producto }: { producto: ProductoGeneral }) {
     >
       <ul className="divide-y divide-linea">
         {producto.variantes.map((variante) => {
-          const ocupada = (ajustar.isPending && ajustar.variables?.varianteId === variante._id) || (editar.isPending && editar.variables?.varianteId === variante._id)
+          const ocupada = editar.isPending && editar.variables?.varianteId === variante._id
           return (
             <li key={variante._id} className={cn('flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center', !variante.activo && 'opacity-70')}>
               <div className="min-w-0 flex-1">
@@ -61,20 +61,11 @@ export function VariantesAdmin({ producto }: { producto: ProductoGeneral }) {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  aria-label={`Restar una unidad a ${variante.nombre}`}
-                  disabled={ocupada || variante.stock === 0}
-                  onClick={() => ajusteRapido(variante, -1)}
-                >
-                  <Icon name="minus" className="size-4" />
+                <Button size="sm" variant="secondary" aria-label={`Registrar compra de ${variante.nombre}`} disabled={ocupada} onClick={() => setDialogo({ tipo: 'comprar', variante })}>
+                  <Icon name="plus" className="size-4" /> Comprar
                 </Button>
-                <Button size="sm" variant="secondary" aria-label={`Sumar una unidad a ${variante.nombre}`} disabled={ocupada || variante.stock >= MAX_STOCK} onClick={() => ajusteRapido(variante, 1)}>
-                  <Icon name="plus" className="size-4" />
-                </Button>
-                <Button size="sm" variant="ghost" aria-label={`Ajustar el stock de ${variante.nombre}`} disabled={ocupada} onClick={() => setDialogo({ tipo: 'ajustar', variante })}>
-                  Ajustar
+                <Button size="sm" variant="secondary" aria-label={`Restar stock de ${variante.nombre}`} disabled={ocupada || variante.stock === 0} onClick={() => setDialogo({ tipo: 'restar', variante })}>
+                  <Icon name="minus" className="size-4" /> Restar
                 </Button>
                 <Button size="sm" variant="ghost" aria-label={`Renombrar ${variante.nombre}`} disabled={ocupada} onClick={() => setDialogo({ tipo: 'renombrar', variante })}>
                   <Icon name="edit" className="size-4" />
@@ -97,7 +88,14 @@ export function VariantesAdmin({ producto }: { producto: ProductoGeneral }) {
 
       {dialogo?.tipo === 'agregar' && <AgregarVarianteDialog producto={producto} onClose={() => setDialogo(null)} />}
       {dialogo?.tipo === 'renombrar' && <RenombrarVarianteDialog producto={producto} variante={dialogo.variante} onClose={() => setDialogo(null)} />}
-      {dialogo?.tipo === 'ajustar' && <AjustarStockDialog producto={producto} variante={dialogo.variante} onClose={() => setDialogo(null)} />}
+      {(dialogo?.tipo === 'comprar' || dialogo?.tipo === 'restar') &&
+        (inicialPendiente ? (
+          <InversionInicialDialog producto={producto} sugerido={rentabilidad.data?.inicialSugerido} onClose={() => setDialogo(null)} />
+        ) : dialogo.tipo === 'comprar' ? (
+          <ComprarDialog producto={producto} variante={dialogo.variante} onClose={() => setDialogo(null)} />
+        ) : (
+          <RestarDialog producto={producto} variante={dialogo.variante} onClose={() => setDialogo(null)} />
+        ))}
       {dialogo?.tipo === 'archivar' && (
         <ConfirmDialog
           open
@@ -135,16 +133,20 @@ function AgregarVarianteDialog({ producto, onClose }: { producto: ProductoGenera
   const agregar = useAgregarVariante(producto._id)
   const [nombre, setNombre] = useState('')
   const [stock, setStock] = useState('0')
+  const [costo, setCosto] = useState(producto.precioCompra ?? Number.NaN)
   const [intentado, setIntentado] = useState(false)
   const errorDelNombre = errorNombre(producto, nombre)
   const stockParsed = stockSchema.safeParse(stock === '' ? Number.NaN : Number(stock))
   const errorDelStock = stockParsed.success ? null : stockParsed.error.issues[0].message
+  // El stock inicial es una compra más: hace falta saber cuánto costó.
+  const conStock = stockParsed.success && stockParsed.data > 0
+  const errorDelCosto = conStock && !Number.isFinite(costo) ? 'Ingresá cuánto costó' : null
 
   function guardar() {
     setIntentado(true)
-    if (errorDelNombre || !stockParsed.success) return
+    if (errorDelNombre || !stockParsed.success || errorDelCosto) return
     agregar.mutate(
-      { nombre: nombre.trim(), stock: stockParsed.data },
+      { nombre: nombre.trim(), stock: stockParsed.data, ...(conStock ? { costoUnitario: costo } : {}) },
       { onSuccess: () => {
           toast.success(`Variante ${nombre.trim()} agregada.`)
           onClose()
@@ -182,9 +184,20 @@ function AgregarVarianteDialog({ producto, onClose }: { producto: ProductoGenera
         <Field label="Nombre" error={intentado ? (errorDelNombre ?? undefined) : undefined}>
           {(a11y) => <Input {...a11y} value={nombre} maxLength={80} autoComplete="off" autoFocus onChange={(event) => setNombre(event.target.value)} />}
         </Field>
-        <Field label="Stock inicial" error={intentado ? (errorDelStock ?? undefined) : undefined} className="max-w-40">
-          {(a11y) => <Input {...a11y} type="number" inputMode="numeric" min={0} step={1} className="tabular text-right" value={stock} onChange={(event) => setStock(event.target.value)} />}
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Stock inicial" error={intentado ? (errorDelStock ?? undefined) : undefined}>
+            {(a11y) => <Input {...a11y} type="number" inputMode="numeric" min={0} step={1} className="tabular text-right" value={stock} onChange={(event) => setStock(event.target.value)} />}
+          </Field>
+          {conStock && (
+            <Field
+              label="Costo por unidad"
+              error={intentado ? (errorDelCosto ?? undefined) : undefined}
+              hint={Number.isFinite(costo) ? `Suma ${formatGs(stockParsed.data * costo)} a la inversión.` : 'Lo que pagó la empresa.'}
+            >
+              {(a11y) => <MoneyInput {...a11y} value={costo} onChange={setCosto} />}
+            </Field>
+          )}
+        </div>
       </form>
     </Dialog>
   )
@@ -238,61 +251,6 @@ function RenombrarVarianteDialog({ producto, variante, onClose }: { producto: Pr
           {(a11y) => <Input {...a11y} value={nombre} maxLength={80} autoComplete="off" autoFocus onChange={(event) => setNombre(event.target.value)} />}
         </Field>
       </form>
-    </Dialog>
-  )
-}
-
-/** Suma o resta varias unidades de una vez (entra mercadería, se rompió algo…). */
-function AjustarStockDialog({ producto, variante, onClose }: { producto: ProductoGeneral; variante: Variante; onClose: () => void }) {
-  const toast = useToast()
-  const ajustar = useAjustarStock(producto._id)
-  const [unidades, setUnidades] = useState('')
-  const cantidad = Number(unidades)
-  const valida = unidades !== '' && Number.isInteger(cantidad) && cantidad > 0 && cantidad <= MAX_STOCK
-  // El stock actual puede cambiar mientras el diálogo está abierto (otro admin, un pedido): se lee del producto.
-  const actual = producto.variantes.find((item) => item._id === variante._id)?.stock ?? variante.stock
-
-  function aplicar(signo: 1 | -1) {
-    if (!valida) return
-    ajustar.mutate(
-      { varianteId: variante._id, ajuste: signo * cantidad },
-      { onSuccess: () => {
-          toast.success(`${signo > 0 ? 'Sumadas' : 'Restadas'} ${formatNumero(cantidad)} unidades a ${variante.nombre}.`)
-          onClose()
-        } },
-    )
-  }
-
-  return (
-    <Dialog
-      open
-      title={`Ajustar stock de ${variante.nombre}`}
-      description={`Hay ${formatNumero(actual)} ${actual === 1 ? 'unidad' : 'unidades'}. Indicá cuántas entran o salen, no el total.`}
-      onClose={() => !ajustar.isPending && onClose()}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={ajustar.isPending}>
-            Volver
-          </Button>
-          <Button variant="danger" disabled={!valida || cantidad > actual} loading={ajustar.isPending && (ajustar.variables?.ajuste ?? 0) < 0} onClick={() => aplicar(-1)}>
-            <Icon name="minus" className="size-4" /> Restar
-          </Button>
-          <Button disabled={!valida || actual + cantidad > MAX_STOCK} loading={ajustar.isPending && (ajustar.variables?.ajuste ?? 0) > 0} onClick={() => aplicar(1)}>
-            <Icon name="plus" className="size-4" /> Sumar
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <FormError message={ajustar.error ? getErrorMessage(ajustar.error) : null} />
-        <Field
-          label="Unidades"
-          hint={valida ? `Quedarían ${formatNumero(actual + cantidad)} si sumás${cantidad <= actual ? ` o ${formatNumero(actual - cantidad)} si restás` : ''}.` : undefined}
-        >
-          {(a11y) => <Input {...a11y} type="number" inputMode="numeric" min={1} step={1} className="tabular max-w-40 text-right" autoFocus value={unidades} onChange={(event) => setUnidades(event.target.value)} />}
-        </Field>
-        {valida && cantidad > actual && <p className="text-xs font-medium text-peligro">No podés restar más de las {formatNumero(actual)} que hay.</p>}
-      </div>
     </Dialog>
   )
 }

@@ -10,9 +10,11 @@ import { useToast } from '@/components/ui/useToast'
 import { useUsuario } from '@/features/auth/useAuth'
 import { ApiError, getErrorMessage } from '@/lib/api/client'
 import { formatGs, formatNumero } from '@/lib/format'
-import { useEditarProductoGeneral, useProductoGeneral } from '../api'
+import { useEditarProductoGeneral, useProductoGeneral, useRentabilidad } from '../api'
 import { FotosAdmin, FotosVendedor } from '../components/FotosProducto'
+import { HistorialCompras } from '../components/HistorialCompras'
 import { ProductoGeneralForm } from '../components/ProductoGeneralForm'
+import { RentabilidadAdmin } from '../components/RentabilidadAdmin'
 import { VariantesAdmin } from '../components/VariantesAdmin'
 import { formatPrecio, gananciaVendedor, margenEmpresa, toEditarPayload } from '../form'
 import { VARIANTE_UNICA, type ProductoGeneral } from '../types'
@@ -69,7 +71,9 @@ export function ProductoGeneralPage({ basePath }: { basePath: string }) {
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-5">
+          {esAdmin && <RentabilidadAdmin producto={producto} />}
           {esAdmin ? <VariantesAdmin producto={producto} /> : <VariantesVendedor producto={producto} />}
+          {esAdmin && <HistorialCompras producto={producto} />}
           {producto.descripcion && (
             <CardSection title="Descripción">
               <p className="text-sm whitespace-pre-line text-tinta">{producto.descripcion}</p>
@@ -140,6 +144,7 @@ function VariantesVendedor({ producto }: { producto: ProductoGeneral }) {
 function AccionesAdmin({ producto }: { producto: ProductoGeneral }) {
   const toast = useToast()
   const editar = useEditarProductoGeneral(producto._id)
+  const precioCompraFijo = useRentabilidad(producto._id).data?.conCompras ?? false
   const [dialogo, setDialogo] = useState<'editar' | 'archivar' | null>(null)
 
   function cambiarActivo(activo: boolean) {
@@ -187,9 +192,12 @@ function AccionesAdmin({ producto }: { producto: ProductoGeneral }) {
         >
           <ProductoGeneralForm
             producto={producto}
+            precioCompraFijo={precioCompraFijo}
             formId="editar-producto-general"
             onSubmit={async (values) => {
               const payload = toEditarPayload(values, producto)
+              // Pudo cambiar con el diálogo abierto: no es algo que se haya editado acá.
+              if (precioCompraFijo) delete payload.precioCompra
               if (Object.keys(payload).length > 0) {
                 await editar.mutateAsync(payload)
                 toast.success('Producto actualizado.')
