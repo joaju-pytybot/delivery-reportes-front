@@ -5,6 +5,7 @@ import { Icon } from '@/components/ui/Icon'
 import { formatFecha, formatGs } from '@/lib/format'
 import { codigoPedido } from '../numero'
 import { puedeRendirse } from '../rendicion'
+import { esEnvioTercerizado, puedePagarse } from '../tercerizado'
 import { VerBoletaButton } from './Boleta'
 import type { Pedido } from '../types'
 import { EstadoBadge } from './EstadoBadge'
@@ -38,6 +39,13 @@ function EstadoRendicion({ pedido }: { pedido: Pedido }) {
   ) : (
     <span className="text-xs font-semibold whitespace-nowrap text-naranja-700">Sin rendir</span>
   )
+}
+
+/** CU-28: si ya se le pagó el envío al delivery tercerizado. */
+function EstadoPagoEnvio({ pedido }: { pedido: Pedido }) {
+  if (!esEnvioTercerizado(pedido)) return null
+  if (pedido.pagoDeliveryAt) return <span className="text-xs font-semibold whitespace-nowrap text-exito">Envío pagado {formatFecha(pedido.pagoDeliveryAt)}</span>
+  return <span className="text-xs font-semibold whitespace-nowrap text-cafe">{puedePagarse(pedido) ? 'Envío sin pagar' : 'Envío sin tarifa'}</span>
 }
 
 /** Cards en mobile, tabla desde md. */
@@ -76,7 +84,12 @@ export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreReparti
                     <span className="flex items-center gap-1.5">
                       <Icon name="truck" className="size-3.5" /> {nombreRepartidor(pedido.repartidorId) ?? 'Delivery'}
                     </span>
-                    {seleccion && <EstadoRendicion pedido={pedido} />}
+                    {seleccion && (
+                      <span className="flex flex-col items-end">
+                        <EstadoRendicion pedido={pedido} />
+                        <EstadoPagoEnvio pedido={pedido} />
+                      </span>
+                    )}
                   </p>
                 )}
               </Card>
@@ -173,6 +186,7 @@ export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreReparti
                     <EstadoBadge pedido={pedido} />
                     <VerBoletaButton pedido={pedido} variant="link" />
                     {seleccion && <EstadoRendicion pedido={pedido} />}
+                    {seleccion && <EstadoPagoEnvio pedido={pedido} />}
                   </span>
                 </td>
                 {onAsignar && (

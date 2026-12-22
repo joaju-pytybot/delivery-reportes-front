@@ -46,6 +46,7 @@ export function consecuencias(pedido: Pedido, estado: Estado, fecha?: string): s
   if (pedido.estado === 'ENTREGADO') {
     if (pedido.rendidoAt) lista.push(`Se deshace la rendición del delivery del ${formatFecha(pedido.rendidoAt)} (${formatGs(pedido.montoTotal)}).`)
     if (pedido.liquidadoAt) lista.push(`Se deshace el pago al vendedor del ${formatFecha(pedido.liquidadoAt)} (saldo ${formatGs(saldoPedido(pedido))}).`)
+    if (pedido.pagoDeliveryAt) lista.push(`Se deshace el pago del envío al delivery del ${formatFecha(pedido.pagoDeliveryAt)} (${formatGs(pedido.pagoDelivery ?? 0)}).`)
     lista.push('Deja de contar en los reportes de entregas, en lo que rinde el delivery y en el saldo del vendedor.')
   }
   const unidades = unidadesCatalogo(pedido)
@@ -105,6 +106,9 @@ export function describirCambio(cambio: CambioPedido): { titulo: string; detalle
   }
   if (cambio.liquidacionDeshecha) {
     detalles.push(`Se deshizo el pago al vendedor del ${formatFecha(cambio.liquidacionDeshecha.at)} (saldo ${formatGs(cambio.liquidacionDeshecha.monto)}).`)
+  }
+  if (cambio.pagoDeliveryDeshecho) {
+    detalles.push(`Se deshizo el pago del envío al delivery del ${formatFecha(cambio.pagoDeliveryDeshecho.at)} (${formatGs(cambio.pagoDeliveryDeshecho.monto)}).`)
   }
   return { titulo, detalles }
 }

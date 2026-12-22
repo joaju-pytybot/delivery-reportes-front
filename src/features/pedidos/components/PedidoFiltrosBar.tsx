@@ -35,8 +35,8 @@ export function PedidoFiltrosBar({ filtros, onChange, onLimpiar, activos, vended
                 const estado = (event.target.value || undefined) as EstadoVisible | undefined
                 onChange({
                   estado,
-                  // La rendición solo aplica a entregados: otro estado la quita.
-                  ...(estado && estado !== 'ENTREGADO' ? { rendido: undefined } : {}),
+                  // La rendición y el pago al tercerizado solo aplican a entregados: otro estado los quita.
+                  ...(estado && estado !== 'ENTREGADO' ? { rendido: undefined, envioPagado: undefined } : {}),
                   // El filtro de delivery no puede contradecir al estado.
                   ...(estado === 'SIN_ASIGNAR' ? { repartidorId: undefined } : {}),
                   ...(estado === 'ASIGNADO' ? { sinAsignar: undefined } : {}),
@@ -131,12 +131,30 @@ export function PedidoFiltrosBar({ filtros, onChange, onLimpiar, activos, vended
             )}
           </Field>
         )}
+        {repartidores && (
+          <Field label="Pago a tercerizado" className="lg:w-48">
+            {(a11y) => (
+              <Select
+                {...a11y}
+                value={filtros.envioPagado === undefined ? '' : String(filtros.envioPagado)}
+                onChange={(event) => {
+                  const value = event.target.value
+                  onChange(value ? { envioPagado: value === 'true', estado: 'ENTREGADO', activos: undefined } : { envioPagado: undefined })
+                }}
+              >
+                <option value="">Todos</option>
+                <option value="false">Sin pagar</option>
+                <option value="true">Pagados</option>
+              </Select>
+            )}
+          </Field>
+        )}
         {zonas && (
           <Checkbox
             label="Solo en curso"
             className="col-span-2 md:col-span-1 lg:pb-0"
             checked={Boolean(filtros.activos)}
-            onChange={(event) => onChange(event.target.checked ? { activos: true, rendido: undefined } : { activos: undefined })}
+            onChange={(event) => onChange(event.target.checked ? { activos: true, rendido: undefined, envioPagado: undefined } : { activos: undefined })}
           />
         )}
         {activos && (

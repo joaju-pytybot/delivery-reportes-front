@@ -23,6 +23,9 @@ export function avisosEdicion(pedido: Pedido): string[] {
       `Al vendedor se le pagó el ${formatFecha(pedido.liquidadoAt)}. Si cambia su saldo (lo que hay que rendir menos el catálogo), el pago se deshace y queda pendiente.`,
     )
   }
+  if (pedido.pagoDeliveryAt) {
+    avisos.push(`El envío ya se le pagó al delivery el ${formatFecha(pedido.pagoDeliveryAt)}. Si cambiás a una zona con otra tarifa de tercerizado, ese pago se deshace.`)
+  }
   if (pedido.estado === 'CANCELADO') {
     avisos.push(
       catalogo

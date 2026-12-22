@@ -5,6 +5,7 @@ import { formatFecha, formatFechaHora, formatGs } from '@/lib/format'
 import { telefonoParaLlamar, whatsappUrl } from '@/lib/telefono'
 import { cobraEnvioAparte, etiquetaDelivery, metodoCobro, metodosCobro, transferido } from '../cobro'
 import { ganancia } from '../form'
+import { esEnvioTercerizado, gananciaEnvio } from '../tercerizado'
 import { fechaAsignacion, type Pedido, type Ubicacion } from '../types'
 import { enlaceMapa, textoUbicacion } from '../ubicacion'
 import { EstadoBadge } from './EstadoBadge'
@@ -163,6 +164,7 @@ export function PedidoDetalle({
               </>
             )}
             {esAdmin && <GananciaEmpresa valor={pedido.gananciaEmpresa} />}
+            {esAdmin && esEnvioTercerizado(pedido) && <EnvioTercerizado pedido={pedido} />}
           </dl>
         </CardSection>
 
@@ -189,6 +191,9 @@ export function PedidoDetalle({
                 <Hito label="Entregado" valor={formatFechaHora(pedido.entregadoAt)} hecho={Boolean(pedido.entregadoAt)} />
                 {pedido.estado === 'ENTREGADO' && pedido.repartidorId && (
                   <Hito label="Rendido por el delivery" valor={pedido.rendidoAt ? formatFecha(pedido.rendidoAt) : 'Pendiente'} hecho={Boolean(pedido.rendidoAt)} />
+                )}
+                {esAdmin && esEnvioTercerizado(pedido) && (
+                  <Hito label="Envío pagado al delivery" valor={formatFecha(pedido.pagoDeliveryAt)} hecho={Boolean(pedido.pagoDeliveryAt)} />
                 )}
               </>
             )}
@@ -264,6 +269,23 @@ function GananciaEmpresa({ valor }: { valor: number | null | undefined }) {
     <div className="flex justify-between gap-3 border-t border-dashed border-linea pt-2.5">
       <dt className="text-gris">Ganancia empresa</dt>
       <dd className={conValor ? `font-semibold ${valor < 0 ? 'text-peligro' : 'text-azul-900'}` : 'text-gris'}>{conValor ? formatGs(valor) : '—'}</dd>
+    </div>
+  )
+}
+
+/** Solo ADMIN (CU-28): lo que se le paga al delivery tercerizado y lo que queda del envío. */
+function EnvioTercerizado({ pedido }: { pedido: Pedido }) {
+  const queda = gananciaEnvio(pedido)
+  if (queda === null) {
+    return <p className="border-t border-dashed border-linea pt-2.5 text-xs text-cafe">Lo entregó un tercerizado, pero {pedido.zonaNombre} no tiene su tarifa. Cargala en Zonas.</p>
+  }
+  return (
+    <div className="space-y-2.5 border-t border-dashed border-linea pt-2.5">
+      <Fila label="Pago al tercerizado" valor={formatGs(pedido.pagoDelivery ?? 0)} />
+      <div className="flex justify-between gap-3">
+        <dt className="text-gris">Ganancia del envío</dt>
+        <dd className={`font-semibold ${queda < 0 ? 'text-peligro' : 'text-azul-900'}`}>{formatGs(queda)}</dd>
+      </div>
     </div>
   )
 }

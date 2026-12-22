@@ -11,6 +11,7 @@ export interface UsuarioInput {
   rol: Rol
   contacto?: string
   activo?: boolean
+  tercerizado?: boolean
 }
 
 export interface UsuarioFiltros {
@@ -72,6 +73,8 @@ export function useGuardarUsuario() {
   return useMutation({
     mutationFn: ({ id, input }: { id?: string; input: Partial<UsuarioInput> }) =>
       id ? usuariosApi.update(id, input) : usuariosApi.create(input as UsuarioInput),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: usuarioKeys.all }),
+    // El resumen de deliverys (clave 'pedidos') muestra datos del usuario, como si es tercerizado.
+    onSuccess: () =>
+      Promise.all([queryClient.invalidateQueries({ queryKey: usuarioKeys.all }), queryClient.invalidateQueries({ queryKey: ['pedidos', 'resumen-deliverys'] })]),
   })
 }

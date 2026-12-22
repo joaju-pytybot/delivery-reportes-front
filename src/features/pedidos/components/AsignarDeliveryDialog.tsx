@@ -5,6 +5,7 @@ import { Field, Select } from '@/components/ui/Field'
 import { Icon } from '@/components/ui/Icon'
 import { useToast } from '@/components/ui/useToast'
 import type { Usuario } from '@/features/usuarios/types'
+import { useZonas } from '@/features/zonas/api'
 import { ApiError, getErrorMessage } from '@/lib/api/client'
 import { formatFecha, formatGs } from '@/lib/format'
 import { useAsignarPedido } from '../api'
@@ -40,6 +41,9 @@ export function AsignarDeliveryDialog({ pedido, repartidores, onAsignado, onClos
   const entregado = pedido.estado === 'ENTREGADO'
   const cambia = elegido !== (pedido.repartidorId ?? '')
   const nuevo = repartidores.find((usuario) => usuario._id === elegido)
+  // CU-28: sin tarifa se puede asignar igual, pero no se sabría cuánto pagarle.
+  const zonas = useZonas({ limite: 100 }, Boolean(nuevo?.tercerizado))
+  const sinTarifa = Boolean(nuevo?.tercerizado) && zonas.data?.datos.some((zona) => zona._id === pedido.zonaId && typeof zona.costoTercerizado !== 'number')
   const opciones = repartidores.filter((usuario) => usuario.activo || usuario._id === pedido.repartidorId)
   const actual = repartidores.find((usuario) => usuario._id === pedido.repartidorId)
 
@@ -100,6 +104,7 @@ export function AsignarDeliveryDialog({ pedido, repartidores, onAsignado, onClos
               {opciones.map((usuario) => (
                 <option key={usuario._id} value={usuario._id}>
                   {usuario.nombre}
+                  {usuario.tercerizado ? ' (tercerizado)' : ''}
                   {usuario.activo ? '' : ' (inactivo)'}
                 </option>
               ))}
@@ -112,6 +117,18 @@ export function AsignarDeliveryDialog({ pedido, repartidores, onAsignado, onClos
             {pedido.rendidoAt
               ? `Ya se rindió el ${formatFecha(pedido.rendidoAt)}: la rendición se deshace y ${nuevo.nombre} pasa a deber lo que se cobró (${formatGs(pedido.montoTotal)}).`
               : `${nuevo.nombre} pasa a deber lo que se cobró (${formatGs(pedido.montoTotal)}) en su rendición.`}
+          </p>
+        )}
+        {cambia && pedido.pagoDeliveryAt && (
+          <p className="flex items-start gap-2 rounded-xl bg-cafe-50 px-3 py-2.5 text-sm text-cafe">
+            <Icon name="alert" className="mt-0.5 size-4 shrink-0" />
+            {`El envío ya se le pagó${actual ? ` a ${actual.nombre}` : ''} el ${formatFecha(pedido.pagoDeliveryAt)} (${formatGs(pedido.pagoDelivery ?? 0)}): ese pago se deshace.`}
+          </p>
+        )}
+        {cambia && sinTarifa && (
+          <p className="flex items-start gap-2 rounded-xl bg-cafe-50 px-3 py-2.5 text-sm text-cafe">
+            <Icon name="alert" className="mt-0.5 size-4 shrink-0" />
+            {pedido.zonaNombre} no tiene tarifa para tercerizados. Podés asignarlo igual y cargarla después en Zonas.
           </p>
         )}
         {tomado && (
