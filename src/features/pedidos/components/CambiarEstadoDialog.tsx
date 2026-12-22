@@ -10,7 +10,7 @@ import { useCambiarEstado } from '../api'
 import { MAX_MOTIVO } from '../cancelacion'
 import { consecuencias, opcionesEstado } from '../cambioEstado'
 import { codigoPedido } from '../numero'
-import { estadoLabels, type Estado, type Pedido } from '../types'
+import { etiquetaEstado, type Estado, type Pedido } from '../types'
 
 /**
  * CU-26: el admin pasa el pedido a cualquier estado para corregir un error, con el motivo. Antes de
@@ -57,7 +57,7 @@ export function CambiarEstadoDialog({ pedido, onClose }: { pedido: Pedido; onClo
           toast.success(
             corrigiendo
               ? `Pedido ${codigoPedido(actualizado)}: fecha de entrega corregida.`
-              : `Pedido ${codigoPedido(actualizado)} pasó a ${estadoLabels[actualizado.estado].toLowerCase()}.`,
+              : `Pedido ${codigoPedido(actualizado)} ahora está ${etiquetaEstado(actualizado).toLowerCase()}.`,
           )
           onClose()
         },
@@ -78,7 +78,7 @@ export function CambiarEstadoDialog({ pedido, onClose }: { pedido: Pedido; onClo
       open
       onClose={cerrar}
       title={`Cambiar estado · ${codigoPedido(pedido)}`}
-      description={`Hoy está ${estadoLabels[pedido.estado].toLowerCase()}. Usalo para corregir errores: queda registrado quién lo cambió, cuándo y por qué.`}
+      description={`Hoy está ${etiquetaEstado(pedido).toLowerCase()}. Usalo para corregir errores: queda registrado quién lo cambió, cuándo y por qué.`}
       footer={
         <>
           <Button variant="secondary" onClick={cerrar} disabled={cambiar.isPending}>

@@ -3,7 +3,7 @@ import { Card } from '@/components/ui/Card'
 import { Checkbox, Field, Input, Select } from '@/components/ui/Field'
 import type { Usuario } from '@/features/usuarios/types'
 import type { Zona } from '@/features/zonas/api'
-import { ESTADOS, estadoLabels, type Estado, type PedidoFiltros } from '../types'
+import { ESTADOS_VISIBLES, estadoLabels, type EstadoVisible, type PedidoFiltros } from '../types'
 
 interface Props {
   filtros: PedidoFiltros
@@ -32,13 +32,19 @@ export function PedidoFiltrosBar({ filtros, onChange, onLimpiar, activos, vended
               {...a11y}
               value={filtros.estado ?? ''}
               onChange={(event) => {
-                const estado = (event.target.value || undefined) as Estado | undefined
-                // La rendición solo aplica a entregados: otro estado la quita.
-                onChange(estado && estado !== 'ENTREGADO' ? { estado, rendido: undefined } : { estado })
+                const estado = (event.target.value || undefined) as EstadoVisible | undefined
+                onChange({
+                  estado,
+                  // La rendición solo aplica a entregados: otro estado la quita.
+                  ...(estado && estado !== 'ENTREGADO' ? { rendido: undefined } : {}),
+                  // El filtro de delivery no puede contradecir al estado.
+                  ...(estado === 'SIN_ASIGNAR' ? { repartidorId: undefined } : {}),
+                  ...(estado === 'ASIGNADO' ? { sinAsignar: undefined } : {}),
+                })
               }}
             >
               <option value="">Todos</option>
-              {ESTADOS.map((estado) => (
+              {ESTADOS_VISIBLES.map((estado) => (
                 <option key={estado} value={estado}>
                   {estadoLabels[estado]}
                 </option>
@@ -88,7 +94,12 @@ export function PedidoFiltrosBar({ filtros, onChange, onLimpiar, activos, vended
                 value={filtros.sinAsignar ? SIN_ASIGNAR : (filtros.repartidorId ?? '')}
                 onChange={(event) => {
                   const value = event.target.value
-                  onChange(value === SIN_ASIGNAR ? { repartidorId: undefined, sinAsignar: true } : { repartidorId: value || undefined, sinAsignar: undefined })
+                  const sinAsignar = value === SIN_ASIGNAR
+                  const contradice = sinAsignar ? filtros.estado === 'ASIGNADO' : Boolean(value) && filtros.estado === 'SIN_ASIGNAR'
+                  onChange({
+                    ...(sinAsignar ? { repartidorId: undefined, sinAsignar: true } : { repartidorId: value || undefined, sinAsignar: undefined }),
+                    ...(contradice ? { estado: undefined } : {}),
+                  })
                 }}
               >
                 <option value="">Todos</option>

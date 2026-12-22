@@ -5,7 +5,7 @@ import { formatFecha, formatFechaHora, formatGs } from '@/lib/format'
 import { telefonoParaLlamar, whatsappUrl } from '@/lib/telefono'
 import { cobraEnvioAparte, etiquetaDelivery, metodoCobro, metodosCobro, transferido } from '../cobro'
 import { ganancia } from '../form'
-import type { Pedido, Ubicacion } from '../types'
+import { fechaAsignacion, type Pedido, type Ubicacion } from '../types'
 import { enlaceMapa, textoUbicacion } from '../ubicacion'
 import { EstadoBadge } from './EstadoBadge'
 import { HistorialCambios } from './HistorialCambios'
@@ -63,6 +63,7 @@ export function PedidoDetalle({
   /** Solo el admin ve lo que le costó a la empresa y cuánto ganó (CU-22). */
   esAdmin?: boolean
 }) {
+  const asignadoAt = fechaAsignacion(pedido)
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
       <div className="space-y-5">
@@ -171,6 +172,10 @@ export function PedidoDetalle({
           <ol className="space-y-3 text-sm">
             <Hito label="Fecha del pedido" valor={formatFecha(pedido.fechaPedido)} hecho />
             <Hito label="Creado" valor={formatFechaHora(pedido.createdAt)} hecho />
+            {/* Con delivery pero sin fecha conocida (pedidos viejos, vista del delivery) no se muestra. */}
+            {(asignadoAt || (!pedido.repartidorId && pedido.estado !== 'CANCELADO')) && (
+              <Hito label="Asignado" valor={formatFechaHora(asignadoAt)} hecho={Boolean(asignadoAt)} />
+            )}
             {pedido.estado === 'CANCELADO' ? (
               <>
                 <Hito label="Cancelado" valor={formatFechaHora(pedido.canceladoAt)} hecho cancelado />

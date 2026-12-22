@@ -1,13 +1,30 @@
 export const ESTADOS = ['INICIADO', 'TOMADO', 'ENTREGADO', 'CANCELADO'] as const
 export type Estado = (typeof ESTADOS)[number]
 
+/**
+ * Lo que ve el usuario. La API guarda INICIADO con o sin delivery; en pantalla son dos pasos distintos:
+ * "Sin asignar" y "Asignado". Ver `estadoVisible`.
+ */
+export const ESTADOS_VISIBLES = ['SIN_ASIGNAR', 'ASIGNADO', 'TOMADO', 'ENTREGADO', 'CANCELADO'] as const
+export type EstadoVisible = (typeof ESTADOS_VISIBLES)[number]
+
 /** Etiquetas visibles de cada estado: cambiar aquí si el negocio prefiere otros nombres. */
-export const estadoLabels: Record<Estado, string> = {
-  INICIADO: 'Iniciado',
+export const estadoLabels: Record<EstadoVisible, string> = {
+  SIN_ASIGNAR: 'Sin asignar',
+  ASIGNADO: 'Asignado',
   TOMADO: 'Tomado',
   ENTREGADO: 'Entregado',
   CANCELADO: 'Cancelado',
 }
+
+/** Única regla para pasar del estado de la API al que se muestra. */
+export function estadoVisible({ estado, repartidorId }: Pick<Pedido, 'estado' | 'repartidorId'>): EstadoVisible {
+  if (estado !== 'INICIADO') return estado
+  return repartidorId ? 'ASIGNADO' : 'SIN_ASIGNAR'
+}
+
+/** Nombre del estado del pedido tal como se muestra en toda la app. */
+export const etiquetaEstado = (pedido: Pick<Pedido, 'estado' | 'repartidorId'>) => estadoLabels[estadoVisible(pedido)]
 
 export interface Coordenadas {
   latitud: number
@@ -80,6 +97,23 @@ export interface CambioPedido {
 /** Quién dejó el pedido asignado mientras sigue INICIADO (CU-12/13). */
 export type AsignadoPor = 'ADMIN' | 'ZONA' | null
 
+export interface Asignacion {
+  /** null: se le sacó el delivery. */
+  repartidorId: string | null
+  por: string
+  at: string
+}
+
+/**
+ * Desde cuándo lo tiene asignado su delivery actual. Volver a elegir al mismo no cuenta como una
+ * asignación nueva. undefined si no se sabe (sin historial) o si no tiene delivery.
+ */
+export function fechaAsignacion({ repartidorId, historialAsignaciones = [] }: Pick<Pedido, 'repartidorId' | 'historialAsignaciones'>) {
+  if (!repartidorId) return undefined
+  const anterior = historialAsignaciones.findLastIndex((asignacion) => asignacion.repartidorId !== repartidorId)
+  return historialAsignaciones[anterior + 1]?.at
+}
+
 export interface Pedido {
   _id: string
   /** Correlativo; falta en pedidos anteriores a la numeración sin migrar. */
@@ -89,7 +123,11 @@ export interface Pedido {
   vendedorContacto?: string
   fechaPedido: string
   repartidorId: string | null
+  /** Quién lo lleva, para contactarlo. Solo en el detalle, para el vendedor y el admin; null sin delivery. */
+  repartidor?: { nombre: string; contacto: string; activo: boolean } | null
   asignadoPor?: AsignadoPor
+  /** Cada cambio de delivery, del más viejo al más nuevo. No viene para el delivery ni en pedidos viejos. */
+  historialAsignaciones?: Asignacion[]
   zonaId: string
   zonaNombre: string
   zonaRequiereTransportadora: boolean
@@ -166,7 +204,8 @@ export type UpdatePedidoPayload = Partial<Omit<CreatePedidoPayload, 'vendedorId'
 
 /** Filtros de listado. `desde`/`hasta` son fechas calendario (YYYY-MM-DD) inclusivas. */
 export interface PedidoFiltros {
-  estado?: Estado
+  /** SIN_ASIGNAR y ASIGNADO se traducen a INICIADO + sinAsignar al llamar a la API (`toListQuery`). */
+  estado?: Estado | EstadoVisible
   numero?: number
   zonaId?: string
   /** Solo en curso: INICIADO (asignado o no) o TOMADO. */

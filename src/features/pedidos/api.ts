@@ -24,9 +24,12 @@ export interface CambioEstadoBody {
 }
 
 /** Traduce los filtros de UI (días calendario) al contrato de la API (ISO con offset, [desde, hasta)). */
-export function toListQuery({ desde, hasta, ...rest }: PedidoFiltros) {
+export function toListQuery({ desde, hasta, estado, ...rest }: PedidoFiltros) {
+  const iniciado = estado === 'SIN_ASIGNAR' || estado === 'ASIGNADO'
   return {
     ...rest,
+    // Para la API los dos son INICIADO; los separa si tienen delivery.
+    ...(iniciado ? { estado: 'INICIADO' as const, sinAsignar: estado === 'SIN_ASIGNAR' } : { estado }),
     desde: desde ? inicioDiaISO(desde) : undefined,
     hasta: hasta ? finDiaExclusivoISO(hasta) : undefined,
   }
@@ -47,7 +50,7 @@ export const pedidosApi = {
   cambiarEstado: (id: string, body: CambioEstadoBody) => apiFetch<Pedido>(`/pedidos/${id}/estado`, { method: 'POST', body }),
 }
 
-/** Carga en curso (Iniciado asignado + Tomado) por delivery y por zona (CU-14). */
+/** Carga en curso (Asignado + Tomado) por delivery y por zona (CU-14). */
 export interface CargaZona {
   zonaId: string
   zonaNombre: string

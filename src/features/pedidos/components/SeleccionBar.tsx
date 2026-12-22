@@ -10,14 +10,14 @@ import { formatGs, toISODate } from '@/lib/format'
 import { useRendicion } from '../api'
 import { puedeRendirse } from '../rendicion'
 import type { Pedido } from '../types'
-import { HojasPedidos } from './HojasPedidos'
+import { HojasPedidos, type ContactoDelivery } from './HojasPedidos'
 
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
 
 interface Props {
   seleccionados: Pedido[]
   onLimpiar: () => void
-  nombreRepartidor?: (id: string) => string | undefined
+  repartidorPorId?: (id: string) => ContactoDelivery | undefined
 }
 
 /**
@@ -25,7 +25,7 @@ interface Props {
  * un delivery, se marcan como rendidos en la fecha elegida (CU-18, por defecto hoy) o se desmarcan
  * si fue un error.
  */
-export function SeleccionBar({ seleccionados, onLimpiar, nombreRepartidor }: Props) {
+export function SeleccionBar({ seleccionados, onLimpiar, repartidorPorId }: Props) {
   const toast = useToast()
   const rendicion = useRendicion()
   const [fecha, setFecha] = useState(() => toISODate())
@@ -91,7 +91,7 @@ export function SeleccionBar({ seleccionados, onLimpiar, nombreRepartidor }: Pro
           </Button>
         </div>
       </div>
-      {imprimiendo && <HojasPedidos pedidos={seleccionados} nombreRepartidor={nombreRepartidor} />}
+      {imprimiendo && <HojasPedidos pedidos={seleccionados} repartidorPorId={repartidorPorId} />}
     </Card>
   )
 }
