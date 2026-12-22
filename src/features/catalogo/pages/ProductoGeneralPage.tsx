@@ -71,14 +71,14 @@ export function ProductoGeneralPage({ basePath }: { basePath: string }) {
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-5">
-          {esAdmin && <RentabilidadAdmin producto={producto} />}
           {esAdmin ? <VariantesAdmin producto={producto} /> : <VariantesVendedor producto={producto} />}
-          {esAdmin && <HistorialCompras producto={producto} />}
           {producto.descripcion && (
             <CardSection title="Descripción">
               <p className="text-sm whitespace-pre-line text-tinta">{producto.descripcion}</p>
             </CardSection>
           )}
+          {esAdmin && <RentabilidadAdmin producto={producto} />}
+          {esAdmin && <HistorialCompras producto={producto} />}
         </div>
         <div className="space-y-5">
           <CardSection title="Precios">{esAdmin ? <PreciosAdmin producto={producto} /> : <PreciosVendedor producto={producto} />}</CardSection>
