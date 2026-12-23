@@ -54,8 +54,11 @@ export function AdminPedidosPage() {
         title="Pedidos"
         description="Todos los pedidos del sistema."
         actions={
-          <div className="flex items-end gap-6">
-            <ContadorEntregados />
+          <div className="flex flex-wrap items-end gap-x-3 gap-y-4">
+            <ContadorEntregados className="w-full sm:mr-3 sm:w-auto" />
+            <ButtonLink to="/admin/estadisticas" variant="secondary">
+              <Icon name="chart" className="size-4" /> Estadísticas
+            </ButtonLink>
             <ButtonLink to="/admin/pedidos/nuevo">
               <Icon name="plus" className="size-4" /> Nuevo pedido
             </ButtonLink>

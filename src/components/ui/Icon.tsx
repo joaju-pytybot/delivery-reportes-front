@@ -26,6 +26,7 @@ const paths = {
   tag: 'M3 12V4h8l9 9-8 8zM7.5 8.5h.01',
   edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
   wallet: 'M3 7h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3 7V6a2 2 0 0 1 2-2h11v3M16 13.5h.01',
+  chart: 'M4 4v16h16M8.5 16v-4M12.5 16V8M16.5 16v-6',
 } as const
 
 export type IconName = keyof typeof paths

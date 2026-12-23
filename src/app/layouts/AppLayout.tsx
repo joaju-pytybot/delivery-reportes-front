@@ -10,6 +10,8 @@ interface NavItem {
   label: string
   icon: IconName
   end?: boolean
+  /** No entra en la barra de abajo del celular: ahí se llega desde otra pantalla. */
+  soloEscritorio?: boolean
 }
 
 const navPorRol: Record<Rol, NavItem[]> = {
@@ -31,6 +33,8 @@ const navPorRol: Record<Rol, NavItem[]> = {
     { to: '/admin/zonas', label: 'Zonas', icon: 'map' },
     { to: '/admin/catalogo', label: 'Catálogo', icon: 'store' },
     { to: '/admin/usuarios', label: 'Usuarios', icon: 'users' },
+    // En el celular se entra desde el botón de Pedidos.
+    { to: '/admin/estadisticas', label: 'Estadísticas', icon: 'chart', soloEscritorio: true },
     { to: '/reportes', label: 'Reportes', icon: 'file' },
   ],
 }
@@ -39,6 +43,7 @@ export function AppLayout() {
   const usuario = useUsuario()
   const { logout } = useAuth()
   const items = navPorRol[usuario.rol]
+  const itemsCelular = items.filter((item) => !item.soloEscritorio)
 
   return (
     <div className="min-h-dvh">
@@ -62,7 +67,8 @@ export function AppLayout() {
                   )
                 }
               >
-                <Icon name={item.icon} className="hidden size-4 xl:block" />
+                {/* Con las 8 secciones del admin, los íconos dejarían las últimas fuera de la vista. */}
+                {items.length <= 7 && <Icon name={item.icon} className="hidden size-4 xl:block" />}
                 {item.label}
               </NavLink>
             ))}
@@ -101,7 +107,7 @@ export function AppLayout() {
 
       <nav aria-label="Principal" className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-linea bg-white/95 backdrop-blur md:hidden">
         <ul className="mx-auto flex max-w-md">
-          {items.map((item) => (
+          {itemsCelular.map((item) => (
             <li key={item.to} className="min-w-0 flex-1">
               <NavLink
                 to={item.to}
@@ -109,8 +115,8 @@ export function AppLayout() {
                 className={({ isActive }) =>
                   cn(
                     'flex min-h-16 flex-col items-center justify-center gap-1 font-semibold transition-colors',
-                    // El admin tiene 7 secciones: en 375 px los nombres no entran a 11 px.
-                    items.length > 6 ? 'text-[10px] tracking-tighter' : 'text-[11px]',
+                    // El admin tiene 7 secciones acá: en 375 px los nombres no entran a 11 px.
+                    itemsCelular.length > 6 ? 'text-[10px] tracking-tighter' : 'text-[11px]',
                     isActive ? 'text-naranja-700' : 'text-gris',
                   )
                 }
