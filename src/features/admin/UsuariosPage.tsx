@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { useSearchParams } from 'react-router'
 import { z } from 'zod'
 import { Button } from '@/components/ui/Button'
 import { Badge, Card, EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
@@ -11,7 +12,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import { PageLoader } from '@/components/ui/Spinner'
 import { useToast } from '@/components/ui/useToast'
 import { useUsuario } from '@/features/auth/useAuth'
-import { useGuardarUsuario, useUsuarios, type UsuarioInput } from '@/features/usuarios/api'
+import { useDecidirCuenta, useGuardarUsuario, useUsuarios, type DecisionCuenta, type UsuarioFiltros, type UsuarioInput } from '@/features/usuarios/api'
 import { ROLES, rolLabels, type Rol, type Usuario } from '@/features/usuarios/types'
 import { getErrorMessage } from '@/lib/api/client'
 import { applyApiErrors } from '@/lib/api/errors'
@@ -23,16 +24,50 @@ const rolBadge: Record<Rol, string> = {
   REPARTIDOR: 'bg-cafe-50 text-cafe ring-1 ring-inset ring-cafe/25',
 }
 
-/** Gestión de usuarios (solo ADMIN). */
+/** Opciones de "Estado". Una cuenta sin aceptar no cuenta como inactiva: nunca llegó a entrar. */
+const estados: Record<string, { label: string; filtro: UsuarioFiltros }> = {
+  activos: { label: 'Activos', filtro: { activo: true } },
+  inactivos: { label: 'Inactivos', filtro: { activo: false, estadoCuenta: 'ACEPTADA' } },
+  pendientes: { label: 'Pendientes', filtro: { estadoCuenta: 'PENDIENTE' } },
+  rechazados: { label: 'Rechazados', filtro: { estadoCuenta: 'RECHAZADA' } },
+}
+
+/** Gestión de usuarios (solo ADMIN). Los filtros van en la URL: el aviso de cuentas pendientes enlaza acá. */
 export function UsuariosPage() {
   const yo = useUsuario()
   const toast = useToast()
-  const [rol, setRol] = useState<Rol | ''>('')
-  const [activo, setActivo] = useState<'' | 'true' | 'false'>('')
-  const [pagina, setPagina] = useState(1)
+  const [params, setParams] = useSearchParams()
+  const rol = ROLES.find((value) => value === params.get('rol'))
+  const estado = Object.keys(estados).find((value) => value === params.get('estado'))
+  const pagina = Math.max(1, Math.trunc(Number(params.get('pagina'))) || 1)
   const [editando, setEditando] = useState<Usuario | 'nuevo' | null>(null)
   const guardar = useGuardarUsuario()
-  const query = useUsuarios({ rol: rol || undefined, activo: activo === '' ? undefined : activo === 'true', pagina, limite: 20 })
+  const decidir = useDecidirCuenta()
+  const query = useUsuarios({ rol, ...(estado ? estados[estado].filtro : {}), pagina, limite: 20 })
+
+  /** Cambiar un filtro vuelve a la primera página. */
+  function filtrar(clave: 'rol' | 'estado' | 'pagina', valor: string) {
+    setParams(
+      (actuales) => {
+        const nuevos = new URLSearchParams(actuales)
+        nuevos.delete('pagina')
+        if (valor) nuevos.set(clave, valor)
+        else nuevos.delete(clave)
+        return nuevos
+      },
+      { replace: true },
+    )
+  }
+
+  function decidirCuenta(usuario: Usuario, decision: DecisionCuenta) {
+    decidir.mutate(
+      { id: usuario._id, decision },
+      {
+        onSuccess: () => toast.success(decision === 'aceptar' ? `${usuario.nombre} ya puede ingresar.` : `Rechazaste la cuenta de ${usuario.nombre}.`),
+        onError: (error) => toast.error(getErrorMessage(error)),
+      },
+    )
+  }
 
   function toggleActivo(usuario: Usuario) {
     guardar.mutate(
@@ -61,11 +96,8 @@ export function UsuariosPage() {
           {(a11y) => (
             <Select
               {...a11y}
-              value={rol}
-              onChange={(event) => {
-                setRol(event.target.value as Rol | '')
-                setPagina(1)
-              }}
+              value={rol ?? ''}
+              onChange={(event) => filtrar('rol', event.target.value)}
             >
               <option value="">Todos</option>
               {ROLES.map((value) => (
@@ -80,15 +112,15 @@ export function UsuariosPage() {
           {(a11y) => (
             <Select
               {...a11y}
-              value={activo}
-              onChange={(event) => {
-                setActivo(event.target.value as '' | 'true' | 'false')
-                setPagina(1)
-              }}
+              value={estado ?? ''}
+              onChange={(event) => filtrar('estado', event.target.value)}
             >
               <option value="">Todos</option>
-              <option value="true">Activos</option>
-              <option value="false">Inactivos</option>
+              {Object.entries(estados).map(([value, { label }]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
             </Select>
           )}
         </Field>
@@ -99,12 +131,14 @@ export function UsuariosPage() {
       ) : query.isError ? (
         <ErrorState message={getErrorMessage(query.error)} onRetry={() => query.refetch()} />
       ) : query.data.total === 0 ? (
-        <EmptyState title="No hay usuarios con esos filtros" />
+        <EmptyState title={estado === 'pendientes' ? 'No hay cuentas esperando aprobación' : 'No hay usuarios con esos filtros'} />
       ) : (
         <>
           <Card className="divide-y divide-linea">
             {query.data.datos.map((usuario) => {
               const soyYo = usuario._id === yo._id
+              const cuenta = usuario.estadoCuenta ?? 'ACEPTADA'
+              const decidiendo = decidir.isPending && decidir.variables.id === usuario._id ? decidir.variables.decision : null
               return (
                 <div key={usuario._id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
                   <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -123,11 +157,23 @@ export function UsuariosPage() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge className={rolBadge[usuario.rol]}>{rolLabels[usuario.rol]}</Badge>
-                    {!usuario.activo && <Badge className="bg-apagado-50 text-apagado">Inactivo</Badge>}
+                    {cuenta === 'PENDIENTE' && <Badge className="bg-naranja-50 text-naranja-700">Esperando aprobación</Badge>}
+                    {cuenta === 'RECHAZADA' && <Badge className="bg-peligro-50 text-peligro">Rechazado</Badge>}
+                    {cuenta === 'ACEPTADA' && !usuario.activo && <Badge className="bg-apagado-50 text-apagado">Inactivo</Badge>}
                     <Button size="sm" variant="secondary" onClick={() => setEditando(usuario)}>
                       Editar
                     </Button>
-                    {!soyYo && (
+                    {cuenta !== 'ACEPTADA' && (
+                      <Button size="sm" onClick={() => decidirCuenta(usuario, 'aceptar')} loading={decidiendo === 'aceptar'} disabled={decidiendo !== null}>
+                        Aceptar
+                      </Button>
+                    )}
+                    {cuenta === 'PENDIENTE' && (
+                      <Button size="sm" variant="danger" onClick={() => decidirCuenta(usuario, 'rechazar')} loading={decidiendo === 'rechazar'} disabled={decidiendo !== null}>
+                        Rechazar
+                      </Button>
+                    )}
+                    {!soyYo && cuenta === 'ACEPTADA' && (
                       <Button size="sm" variant={usuario.activo ? 'danger' : 'ghost'} onClick={() => toggleActivo(usuario)} loading={guardar.isPending && guardar.variables?.id === usuario._id}>
                         {usuario.activo ? 'Desactivar' : 'Activar'}
                       </Button>
@@ -137,7 +183,7 @@ export function UsuariosPage() {
               )
             })}
           </Card>
-          <Pagination pagina={query.data.pagina} limite={query.data.limite} total={query.data.total} onChange={setPagina} />
+          <Pagination pagina={query.data.pagina} limite={query.data.limite} total={query.data.total} onChange={(nueva) => filtrar('pagina', String(nueva))} />
         </>
       )}
 
@@ -256,7 +302,8 @@ function UsuarioFormDialog({ usuario, soyYo, onClose }: { usuario: Usuario | nul
         >
           {(a11y) => <Input {...a11y} type="password" autoComplete="new-password" {...register('password')} />}
         </Field>
-        {!soyYo && <Checkbox label="Activo (puede iniciar sesión)" {...register('activo')} />}
+        {/* Una cuenta sin aceptar se habilita con "Aceptar", no desde acá. */}
+        {!soyYo && (usuario?.estadoCuenta ?? 'ACEPTADA') === 'ACEPTADA' && <Checkbox label="Activo (puede iniciar sesión)" {...register('activo')} />}
       </form>
     </Dialog>
   )

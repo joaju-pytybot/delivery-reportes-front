@@ -2,6 +2,7 @@ import { NavLink, Outlet, ScrollRestoration } from 'react-router'
 import { cn } from '@/components/ui/cn'
 import { Icon, type IconName } from '@/components/ui/Icon'
 import { useUsuario, useAuth } from '@/features/auth/useAuth'
+import { AvisoCuentasPendientes } from '@/features/usuarios/AvisoCuentasPendientes'
 import { rolLabels, type Rol } from '@/features/usuarios/types'
 import { Brand } from './Brand'
 
@@ -102,6 +103,7 @@ export function AppLayout() {
       {/* Cada página nueva arranca arriba (y "volver" recupera el scroll anterior). */}
       <ScrollRestoration />
       <main id="contenido" className="mx-auto max-w-6xl px-4 pt-6 pb-28 md:pb-12">
+        {usuario.rol === 'ADMIN' && <AvisoCuentasPendientes />}
         <Outlet />
       </main>
 

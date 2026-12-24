@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { configureApi } from '@/lib/api/client'
-import { authApi, type LoginInput, type RegisterInput } from './api'
+import { authApi, type LoginInput } from './api'
 import { AuthContext, type AuthContextValue } from './context'
 import { sessionStore, tokenExpiresAt } from './session'
 
@@ -55,18 +55,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return session.usuario
   }, [queryClient])
 
-  const register = useCallback(async (input: RegisterInput) => {
-    queryClient.clear()
-    const session = await authApi.register(input)
-    sessionStore.set(session)
-    return session.usuario
-  }, [queryClient])
-
   const logout = useCallback(() => sessionStore.clear('manual'), [])
 
   const value = useMemo<AuthContextValue>(
-    () => ({ usuario: state.session?.usuario ?? null, lastLogout: state.lastLogout, login, register, logout }),
-    [state, login, register, logout],
+    () => ({ usuario: state.session?.usuario ?? null, lastLogout: state.lastLogout, login, logout }),
+    [state, login, logout],
   )
 
   return <AuthContext value={value}>{children}</AuthContext>

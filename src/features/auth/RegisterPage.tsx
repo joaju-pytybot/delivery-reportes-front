@@ -1,15 +1,15 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { z } from 'zod'
-import { Button } from '@/components/ui/Button'
+import { Button, ButtonLink } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { cn } from '@/components/ui/cn'
 import { Field, FormError, Input } from '@/components/ui/Field'
 import { Icon } from '@/components/ui/Icon'
 import { applyApiErrors } from '@/lib/api/errors'
-import { homePath, useAuth } from './useAuth'
+import { authApi } from './api'
 
 // La contraseña no tiene reglas en el front: las aplica el backend (hoy, 12 a 128 caracteres).
 const schema = z.object({
@@ -27,8 +27,7 @@ const tipos = [
 ] as const
 
 export function RegisterPage() {
-  const { register: registrar } = useAuth()
-  const navigate = useNavigate()
+  const [correoPendiente, setCorreoPendiente] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const {
     register,
@@ -45,18 +44,20 @@ export function RegisterPage() {
     setFormError(null)
     try {
       // El backend rechaza campos extra y `contacto` vacío: solo se envía si tiene valor.
-      const usuario = await registrar({ rol, nombre, correo, password, ...(contacto ? { contacto } : {}) })
-      navigate(homePath(usuario.rol), { replace: true })
+      const { usuario } = await authApi.register({ rol, nombre, correo, password, ...(contacto ? { contacto } : {}) })
+      setCorreoPendiente(usuario.correo)
     } catch (error) {
       setFormError(applyApiErrors(error, setError, ['nombre', 'correo', 'password', 'rol', 'contacto']))
     }
   })
 
+  if (correoPendiente) return <CuentaPendiente correo={correoPendiente} />
+
   return (
     <Card className="space-y-6 p-6 sm:p-8">
       <div className="space-y-1 text-center">
         <h1 className="text-2xl font-extrabold text-azul-900">Crear cuenta</h1>
-        <p className="text-sm text-gris">Elegí cómo vas a usar el sistema.</p>
+        <p className="text-sm text-gris">Elegí cómo vas a usar el sistema. Un administrador tiene que aceptar tu cuenta.</p>
       </div>
       <FormError message={formError} />
 
@@ -126,6 +127,33 @@ export function RegisterPage() {
           Iniciá sesión
         </Link>
       </p>
+    </Card>
+  )
+}
+
+/** Reemplaza al formulario: la cuenta existe, pero no puede ingresar hasta que la acepten. */
+function CuentaPendiente({ correo }: { correo: string }) {
+  const titulo = useRef<HTMLHeadingElement>(null)
+  // El botón que tenía el foco ya no está: se lleva al título para que se lea el aviso.
+  useEffect(() => titulo.current?.focus(), [])
+
+  return (
+    <Card className="space-y-6 p-6 text-center sm:p-8">
+      <span className="mx-auto grid size-14 place-items-center rounded-full bg-celeste-50 text-azul">
+        <Icon name="users" className="size-7" />
+      </span>
+      <div className="space-y-2">
+        <h1 ref={titulo} tabIndex={-1} className="text-2xl font-extrabold text-azul-900 outline-none">
+          Tu cuenta está esperando aprobación
+        </h1>
+        <p className="text-sm text-gris">
+          Un administrador tiene que aceptarla. Cuando lo haga, vas a poder ingresar con{' '}
+          <span className="font-semibold break-words text-tinta">{correo}</span> y tu contraseña.
+        </p>
+      </div>
+      <ButtonLink to="/login" block size="lg" variant="secondary">
+        Ir a iniciar sesión
+      </ButtonLink>
     </Card>
   )
 }
