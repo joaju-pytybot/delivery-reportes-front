@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
+import { sessionStore } from '@/features/auth/session'
 import { makePedido, makeProductoGeneral, makeToken, makeUsuario, makeZona, paginated } from '@/test/fixtures'
 import { renderApp } from '@/test/renderApp'
 import { API, server } from '@/test/server'
@@ -53,6 +54,17 @@ describe('autenticación y rutas por rol', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Credenciales inválidas')
   })
 
+  it('explica por qué una cuenta sin aceptar no puede entrar', async () => {
+    const error = 'Tu cuenta está esperando aprobación. Vas a poder ingresar cuando un administrador la acepte.'
+    server.use(http.post(`${API}/auth/login`, () => HttpResponse.json({ error }, { status: 403 })))
+    const { user, router } = renderApp('/login')
+    await user.type(await screen.findByLabelText('Correo'), 'x@example.com')
+    await user.type(screen.getByLabelText('Contraseña'), 'correcta')
+    await user.click(screen.getByRole('button', { name: 'Ingresar' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(error)
+    expect(router.state.location.pathname).toBe('/login')
+  })
+
   it('un vendedor no puede entrar al panel admin', async () => {
     server.use(http.get(`${API}/pedidos`, () => HttpResponse.json(paginated([]))))
     const { router } = renderApp('/admin/zonas', { usuario: makeUsuario('VENDEDOR') })
@@ -67,25 +79,29 @@ describe('autenticación y rutas por rol', () => {
     expect(screen.getByText(/Tu sesión expiró/)).toBeInTheDocument()
   })
 
-  it('el registro envía solo los campos del contrato y deja la sesión iniciada', async () => {
+  it('el registro envía solo los campos del contrato y avisa que espera aprobación, sin iniciar sesión', async () => {
     let body: unknown
     server.use(
       http.post(`${API}/auth/register`, async ({ request }) => {
         body = await request.json()
-        return HttpResponse.json({ token: makeToken(), usuario: makeUsuario('VENDEDOR') }, { status: 201 })
+        const usuario = makeUsuario('VENDEDOR', { correo: 'luciano@example.com', activo: false, estadoCuenta: 'PENDIENTE' })
+        return HttpResponse.json({ usuario }, { status: 201 })
       }),
-      http.get(`${API}/pedidos`, () => HttpResponse.json(paginated([]))),
     )
-    const { user } = renderApp('/registro')
+    const { user, router } = renderApp('/registro')
     await user.click(await screen.findByLabelText(/Vendedor/))
     await user.type(screen.getByLabelText('Nombre'), 'Luciano Benítez')
     await user.type(screen.getByLabelText('Correo'), 'luciano@example.com')
     await user.type(screen.getByLabelText('Contraseña'), 'UnaClaveSegura123')
     expect(screen.queryByLabelText('Repetir contraseña')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
-    expect(await screen.findByRole('heading', { name: 'Mis pedidos' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Tu cuenta está esperando aprobación' })).toHaveFocus()
+    expect(screen.getByText('luciano@example.com')).toBeInTheDocument()
     // Sin contacto (vacío).
     expect(body).toEqual({ rol: 'VENDEDOR', nombre: 'Luciano Benítez', correo: 'luciano@example.com', password: 'UnaClaveSegura123' })
+    expect(sessionStore.get().session).toBeNull()
+    await user.click(screen.getByRole('link', { name: 'Ir a iniciar sesión' }))
+    expect(router.state.location.pathname).toBe('/login')
   })
 })
 

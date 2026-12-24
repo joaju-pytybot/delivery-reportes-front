@@ -49,7 +49,7 @@ npm run dev
 Si la API corre en otro puerto, apuntar `API_PROXY_TARGET` ahí (p. ej. `http://localhost:3001`).
 
 Con el admin creado: iniciá sesión, cargá al menos una **zona** y después registrá
-vendedores y deliverys desde `/registro`.
+vendedores y deliverys desde `/registro`. Quedan pendientes hasta que el admin los acepta en **Usuarios**.
 
 ## Variables de entorno
 
