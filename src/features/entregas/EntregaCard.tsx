@@ -6,6 +6,7 @@ import { codigoPedido } from '@/features/pedidos/numero'
 import { accionesDisponibles, estaAsignado } from '@/features/pedidos/permisos'
 import { metodoCobro, metodosCobro } from '@/features/pedidos/cobro'
 import { EstadoBadge } from '@/features/pedidos/components/EstadoBadge'
+import { MotivoCancelacion } from '@/features/pedidos/components/MotivoCancelacion'
 import { SubirBoletaButton, VerBoletaButton } from '@/features/pedidos/components/Boleta'
 import { NoCobrar, TelLink, UbicacionLink } from '@/features/pedidos/components/PedidoDetalle'
 import type { Transicion } from '@/features/pedidos/api'
@@ -44,7 +45,7 @@ export function EntregaCard({ pedido, usuario, onAccion, cargando }: Props) {
 
         {asignadoAMi && (
           <p className="flex items-center gap-2 rounded-xl bg-naranja-50 px-3 py-2 text-sm font-semibold text-naranja-700">
-            <Icon name="pin" className="size-4" /> Asignado a vos: tomalo cuando lo retires.
+            <Icon name="pin" className="size-4" /> Tomalo cuando retires el paquete.
           </p>
         )}
 
@@ -91,12 +92,25 @@ export function EntregaCard({ pedido, usuario, onAccion, cargando }: Props) {
             <span className="text-sm text-gris">Cobro</span>
             <span className="font-bold text-azul-900">{metodosCobro[metodoCobro(pedido)].label}</span>
           </div>
+        ) : pedido.estado === 'CANCELADO' ? (
+          <>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-sm text-gris">Venta</span>
+              <span className="tabular font-bold text-gris">{formatGs(pedido.totalVenta)} · no se cobra</span>
+            </div>
+            <MotivoCancelacion pedido={pedido} />
+          </>
         ) : pedido.pagoDirectoVendedor ? (
           <NoCobrar />
         ) : (
-          <div className="flex items-baseline justify-between">
-            <span className="text-sm text-gris">Cobrar al cliente</span>
-            <span className="tabular text-xl font-extrabold text-azul-900">{formatGs(pedido.montoTotal)}</span>
+          <div>
+            <div className="flex items-baseline justify-between">
+              <span className="text-sm text-gris">Cobrar al cliente</span>
+              <span className="tabular text-xl font-extrabold text-azul-900">{formatGs(pedido.montoTotal)}</span>
+            </div>
+            {(pedido.montoTransferencia ?? 0) > 0 && (
+              <p className="text-right text-xs text-gris">Pago mixto: ya transfirió {formatGs(pedido.montoTransferencia ?? 0)} al vendedor</p>
+            )}
           </div>
         )}
         {puede.tomar && (

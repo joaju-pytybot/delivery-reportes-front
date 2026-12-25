@@ -36,6 +36,10 @@
   --color-apagado: #6b7178;
   --color-apagado-50: #eeeeec;
 
+  /* Series del gráfico de estadísticas (validadas entre sí para daltonismo y contraste sobre blanco) */
+  --color-grafico-pedidos: #26619a;
+  --color-grafico-entregados: #3aa673;
+
   --shadow-suave: 0 1px 2px rgb(31 42 51 / 0.05), 0 4px 16px -6px rgb(31 42 51 / 0.08);
 }
 
@@ -66,4 +70,117 @@
 
 @utility pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Flip counter: fichas de cartel de aeropuerto (FlipCounter.tsx). El tamaño sale del font-size. */
+@layer components {
+  .flip-counter {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 0.12em;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+
+  .flip-digit {
+    --flip-h: 1.45em;
+    position: relative;
+    display: inline-block;
+    width: 1em;
+    height: var(--flip-h);
+    perspective: 6em;
+    border-radius: 0.18em;
+    box-shadow: 0 0.08em 0.2em rgb(26 52 70 / 0.35);
+  }
+
+  .flip-half {
+    position: absolute;
+    inset-inline: 0;
+    height: 50%;
+    overflow: hidden;
+    background: var(--color-azul-900);
+    color: white;
+    backface-visibility: hidden;
+  }
+
+  .flip-half > span {
+    display: block;
+    height: var(--flip-h);
+    line-height: var(--flip-h);
+    text-align: center;
+  }
+
+  .flip-top {
+    top: 0;
+    border-radius: 0.18em 0.18em 0 0;
+    /* La solapa de arriba, apenas más clara: da la sensación de luz desde arriba. */
+    background: linear-gradient(var(--color-azul-700), var(--color-azul-900));
+  }
+
+  .flip-bottom {
+    top: 50%;
+    border-radius: 0 0 0.18em 0.18em;
+    border-top: 1px solid rgb(0 0 0 / 0.45);
+  }
+
+  .flip-bottom > span {
+    transform: translateY(-50%);
+  }
+
+  .flip-flap-top {
+    z-index: 2;
+    transform-origin: bottom;
+    animation: flip-top 80ms ease-in forwards;
+  }
+
+  .flip-flap-bottom {
+    z-index: 2;
+    transform-origin: top;
+    transform: rotateX(90deg);
+    animation: flip-bottom 80ms ease-out 80ms forwards;
+  }
+
+  .flip-digit-relleno {
+    opacity: 0.35;
+    box-shadow: none;
+  }
+
+  .flip-sep {
+    padding-bottom: 0.1em;
+    color: var(--color-azul-900);
+  }
+
+  @keyframes flip-top {
+    to {
+      transform: rotateX(-90deg);
+    }
+  }
+
+  @keyframes flip-bottom {
+    to {
+      transform: rotateX(0deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .flip-flap-top,
+    .flip-flap-bottom {
+      display: none;
+    }
+  }
+}
+
+/*
+ * Impresión de pedidos (HojasPedidos.tsx): mientras las hojas están montadas, al imprimir se
+ * oculta el resto de la app y solo salen ellas. Sin hojas, imprimir la página funciona como siempre.
+ */
+@media print {
+  body:has(> .impresion-pedidos) > :not(.impresion-pedidos) {
+    display: none !important;
+  }
+}
+
+@page {
+  margin: 12mm;
 }

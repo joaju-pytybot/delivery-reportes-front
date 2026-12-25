@@ -1,9 +1,26 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
-import { makePedido, makeToken, makeUsuario, makeZona, paginated } from '@/test/fixtures'
+import { sessionStore } from '@/features/auth/session'
+import { makePedido, makeProductoGeneral, makeToken, makeUsuario, makeZona, paginated } from '@/test/fixtures'
 import { renderApp } from '@/test/renderApp'
 import { API, server } from '@/test/server'
+import type { Pedido } from '@/features/pedidos/types'
+
+/** Agrega al pedido la única variante con stock de "Remera" desde el catálogo. */
+async function agregarRemera(user: ReturnType<typeof renderApp>['user'], cantidad = '1') {
+  await user.click(screen.getByRole('button', { name: 'Agregar producto' }))
+  await user.click(await screen.findByRole('button', { name: /^Remera/ }))
+  const campo = await within(screen.getByRole('dialog')).findByLabelText('Cantidad')
+  await user.clear(campo)
+  await user.type(campo, cantidad)
+  await user.click(screen.getByRole('button', { name: 'Agregar al pedido' }))
+}
+
+const conCatalogo = (producto = makeProductoGeneral()) => [
+  http.get(`${API}/catalogo`, () => HttpResponse.json(paginated([producto]))),
+  http.get(`${API}/catalogo/:id`, () => HttpResponse.json(producto)),
+]
 
 describe('autenticación y rutas por rol', () => {
   it('sin sesión, una ruta privada lleva al login', async () => {
@@ -37,6 +54,17 @@ describe('autenticación y rutas por rol', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Credenciales inválidas')
   })
 
+  it('explica por qué una cuenta sin aceptar no puede entrar', async () => {
+    const error = 'Tu cuenta está esperando aprobación. Vas a poder ingresar cuando un administrador la acepte.'
+    server.use(http.post(`${API}/auth/login`, () => HttpResponse.json({ error }, { status: 403 })))
+    const { user, router } = renderApp('/login')
+    await user.type(await screen.findByLabelText('Correo'), 'x@example.com')
+    await user.type(screen.getByLabelText('Contraseña'), 'correcta')
+    await user.click(screen.getByRole('button', { name: 'Ingresar' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(error)
+    expect(router.state.location.pathname).toBe('/login')
+  })
+
   it('un vendedor no puede entrar al panel admin', async () => {
     server.use(http.get(`${API}/pedidos`, () => HttpResponse.json(paginated([]))))
     const { router } = renderApp('/admin/zonas', { usuario: makeUsuario('VENDEDOR') })
@@ -51,33 +79,39 @@ describe('autenticación y rutas por rol', () => {
     expect(screen.getByText(/Tu sesión expiró/)).toBeInTheDocument()
   })
 
-  it('el registro envía solo los campos del contrato y deja la sesión iniciada', async () => {
+  it('el registro envía solo los campos del contrato y avisa que espera aprobación, sin iniciar sesión', async () => {
     let body: unknown
     server.use(
       http.post(`${API}/auth/register`, async ({ request }) => {
         body = await request.json()
-        return HttpResponse.json({ token: makeToken(), usuario: makeUsuario('VENDEDOR') }, { status: 201 })
+        const usuario = makeUsuario('VENDEDOR', { correo: 'luciano@example.com', activo: false, estadoCuenta: 'PENDIENTE' })
+        return HttpResponse.json({ usuario }, { status: 201 })
       }),
-      http.get(`${API}/pedidos`, () => HttpResponse.json(paginated([]))),
     )
-    const { user } = renderApp('/registro')
+    const { user, router } = renderApp('/registro')
     await user.click(await screen.findByLabelText(/Vendedor/))
     await user.type(screen.getByLabelText('Nombre'), 'Luciano Benítez')
     await user.type(screen.getByLabelText('Correo'), 'luciano@example.com')
     await user.type(screen.getByLabelText('Contraseña'), 'UnaClaveSegura123')
     expect(screen.queryByLabelText('Repetir contraseña')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
-    expect(await screen.findByRole('heading', { name: 'Mis pedidos' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Tu cuenta está esperando aprobación' })).toHaveFocus()
+    expect(screen.getByText('luciano@example.com')).toBeInTheDocument()
     // Sin contacto (vacío).
     expect(body).toEqual({ rol: 'VENDEDOR', nombre: 'Luciano Benítez', correo: 'luciano@example.com', password: 'UnaClaveSegura123' })
+    expect(sessionStore.get().session).toBeNull()
+    await user.click(screen.getByRole('link', { name: 'Ir a iniciar sesión' }))
+    expect(router.state.location.pathname).toBe('/login')
   })
 })
 
 describe('vendedor crea un pedido (CU-03)', () => {
   it('envía el pedido sin importes y muestra el error del servidor en el campo', async () => {
     const zona = makeZona({ _id: '6737b000c2b4e8a1d4f00010', nombre: 'Luque', costoDelivery: 38000, requiereTransportadora: false })
+    const remera = makeProductoGeneral()
     let body: Record<string, unknown> | undefined
     server.use(
+      ...conCatalogo(remera),
       http.get(`${API}/zonas`, () => HttpResponse.json(paginated([zona]))),
       http.post(`${API}/pedidos`, async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>
@@ -92,16 +126,22 @@ describe('vendedor crea un pedido (CU-03)', () => {
     await user.type(await screen.findByLabelText('Nombre del cliente'), 'SR. LIMMO PIPO')
     await user.type(screen.getByLabelText('Contacto'), '0981 222 333')
     await user.selectOptions(screen.getByLabelText('Zona de entrega'), zona._id)
-    await user.type(screen.getByLabelText('Producto 1'), 'Remera')
-    const cantidad = screen.getByLabelText('Cantidad')
-    await user.clear(cantidad)
-    await user.type(cantidad, '2')
-    await user.type(screen.getByLabelText('Precio de venta'), '45000')
     await user.type(screen.getByLabelText(/Entrega: dirección o link/), 'https://www.google.com/maps/@-25.3,-57.6,17z')
+    // No hay dónde escribir un producto: sin elegir uno del catálogo el pedido no se envía.
+    expect(screen.queryByRole('textbox', { name: /Producto/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Crear pedido' }))
+    expect(await screen.findByText('Agregá al menos un producto del catálogo')).toBeInTheDocument()
+    expect(body).toBeUndefined()
+
+    await agregarRemera(user, '2')
+    const precio = screen.getByLabelText('Precio de venta')
+    await user.clear(precio)
+    await user.type(precio, '45000')
     expect(screen.getByText(/Link de Google Maps detectado/)).toBeInTheDocument()
 
     // Vista previa de importes (la calcula el front solo para mostrar).
     const resumen = screen.getByText('Resumen').closest('div')!.parentElement!
+    // El envío se suma: venta 90.000 + delivery 38.000 → el delivery cobra 128.000 y rinde 90.000.
     expect(within(resumen).getByText('128.000 Gs')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Crear pedido' }))
@@ -110,7 +150,7 @@ describe('vendedor crea un pedido (CU-03)', () => {
     expect(body).toMatchObject({
       zonaId: zona._id,
       nombreCliente: 'SR. LIMMO PIPO',
-      productos: [{ nombre: 'Remera', cantidad: 2, precioUnitario: 45000 }],
+      productos: [{ catalogoId: remera._id, varianteId: remera.variantes[0]._id, cantidad: 2, precioUnitario: 45000 }],
       ubicacionRetiro: { direccion: 'Depósito central', coordenadas: { latitud: -25.413408, longitud: -57.55011 } },
       ubicacionEntrega: { direccion: 'https://www.google.com/maps/@-25.3,-57.6,17z', coordenadas: { latitud: -25.3, longitud: -57.6 } },
     })
@@ -121,14 +161,14 @@ describe('vendedor crea un pedido (CU-03)', () => {
 })
 
 describe('delivery toma un pedido (CU-07)', () => {
-  it('si otro delivery lo tomó primero (409), avisa y refresca la lista', async () => {
+  const asignado = () => makePedido({ repartidorId: makeUsuario('REPARTIDOR')._id, asignadoPor: 'ADMIN' })
+
+  it('si lo reasignaron (409), avisa y refresca la lista', async () => {
     let listados = 0
     server.use(
-      http.get(`${API}/pedidos`, ({ request }) => {
-        // "Asignados a vos" (repartidorId) vacío; los libres (sinAsignar) cambian tras el 409.
-        if (new URL(request.url).searchParams.get('repartidorId')) return HttpResponse.json(paginated([]))
+      http.get(`${API}/pedidos`, () => {
         listados++
-        return HttpResponse.json(paginated(listados === 1 ? [makePedido()] : []))
+        return HttpResponse.json(paginated(listados === 1 ? [asignado()] : []))
       }),
       http.post(`${API}/pedidos/:id/tomar`, async ({ request }) => {
         // Las transiciones no llevan body.
@@ -144,8 +184,8 @@ describe('delivery toma un pedido (CU-07)', () => {
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Tomar pedido' }))
 
-    expect(await screen.findByText(/otro delivery lo tomó/)).toBeInTheDocument()
-    expect(await screen.findByText('No hay pedidos disponibles')).toBeInTheDocument()
+    expect(await screen.findByText(/fue reasignado a otro delivery o cancelado/)).toBeInTheDocument()
+    expect(await screen.findByText('No tenés pedidos asignados')).toBeInTheDocument()
   })
 
   it('al tomarlo con éxito queda en pendientes', async () => {
@@ -154,8 +194,7 @@ describe('delivery toma un pedido (CU-07)', () => {
     server.use(
       http.get(`${API}/pedidos`, ({ request }) => {
         const params = new URL(request.url).searchParams
-        if (params.get('estado') === 'INICIADO' && params.get('repartidorId')) return HttpResponse.json(paginated([]))
-        if (params.get('estado') === 'INICIADO') return HttpResponse.json(paginated(tomadoOk ? [] : [makePedido()]))
+        if (params.get('estado') === 'INICIADO') return HttpResponse.json(paginated(tomadoOk ? [] : [asignado()]))
         return HttpResponse.json(paginated(tomadoOk ? [tomado] : []))
       }),
       http.post(`${API}/pedidos/:id/tomar`, () => {
@@ -171,32 +210,68 @@ describe('delivery toma un pedido (CU-07)', () => {
     await user.click(screen.getByRole('tab', { name: 'Pendientes' }))
     expect(await screen.findByRole('button', { name: /Marcar como entregado/ })).toBeInTheDocument()
   })
+
+  it('cada pestaña pide su estado, y Cancelados lista los cancelados sin acciones', async () => {
+    const estados: (string | null)[] = []
+    const cancelado = makePedido({ estado: 'CANCELADO', repartidorId: makeUsuario('REPARTIDOR')._id, canceladoAt: '2026-11-16T15:00:00.000Z' })
+    server.use(
+      http.get(`${API}/pedidos`, ({ request }) => {
+        const params = new URL(request.url).searchParams
+        // El contador de entregados (limite=1) no es una pestaña.
+        if (params.get('limite') !== '1') estados.push(params.get('estado'))
+        // Nunca pide los sin asignar: el delivery solo ve lo suyo.
+        expect(params.get('sinAsignar')).toBeNull()
+        return HttpResponse.json(paginated(params.get('estado') === 'CANCELADO' ? [cancelado] : []))
+      }),
+    )
+    const { user } = renderApp('/entregas?tab=disponibles', { usuario: makeUsuario('REPARTIDOR') })
+
+    // Un enlace viejo a "Disponibles" cae en Asignados.
+    expect(await screen.findByRole('tab', { name: 'Asignados', selected: true })).toBeInTheDocument()
+    expect(await screen.findByText('No tenés pedidos asignados')).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Disponibles' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Cancelados' }))
+    const card = (await screen.findByText('P.A NETWORKS')).closest('li')!
+    expect(within(card).getByText('Cancelado')).toBeInTheDocument()
+    expect(within(card).getByText(/no se cobra/)).toBeInTheDocument()
+    expect(within(card).queryByText('Cobrar al cliente')).not.toBeInTheDocument()
+    expect(within(card).queryByRole('button')).not.toBeInTheDocument()
+    expect(estados).toEqual(['INICIADO', 'CANCELADO'])
+  })
 })
 
-describe('reporte mensual (CU-05)', () => {
-  it('muestra un mensaje claro ante un 413', async () => {
+describe('reporte por rango de fechas (CU-05)', () => {
+  it('envía desde/hasta (sin año ni mes) y muestra un mensaje claro ante un 413', async () => {
+    let params: URLSearchParams | null = null
     server.use(
       http.get(`${API}/reportes/mensual`, ({ request }) => {
-        const params = new URL(request.url).searchParams
-        expect(params.get('anio')).toMatch(/^\d{4}$/)
-        expect(params.get('mes')).toMatch(/^\d{1,2}$/)
+        params = new URL(request.url).searchParams
         return HttpResponse.json({ error: 'Reporte demasiado grande' }, { status: 413 })
       }),
     )
     const { user } = renderApp('/reportes', { usuario: makeUsuario('VENDEDOR') })
     await user.click(await screen.findByRole('button', { name: /Descargar PDF/ }))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/demasiado grande/))
+    const enviados = params as URLSearchParams | null
+    expect(enviados?.get('desde')).toMatch(/^\d{4}-\d{2}-01$/)
+    expect(enviados?.get('hasta')).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(enviados?.get('estados')).toBe('entregado,cerrado,cancelado')
+    expect(enviados?.has('anio')).toBe(false)
+    expect(enviados?.has('mes')).toBe(false)
   })
 
-  it('descarga el Excel con formato=xlsx (CU-16)', async () => {
-    let formato: string | null = null
+  it('filtra por estados y zona, y descarga el Excel con formato=xlsx (CU-16)', async () => {
+    const zona = makeZona({ _id: '6737b000c2b4e8a1d4f00010', nombre: 'Luque' })
+    let params: URLSearchParams | null = null
     server.use(
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([zona]))),
       http.get(`${API}/reportes/mensual`, ({ request }) => {
-        formato = new URL(request.url).searchParams.get('formato')
+        params = new URL(request.url).searchParams
         return new HttpResponse('xlsx', {
           headers: {
             'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition': 'attachment; filename="reporte-mensual-2026-11.xlsx"',
+            'Content-Disposition': 'attachment; filename="reporte-2026-11-01_2026-11-30.xlsx"',
           },
         })
       }),
@@ -205,24 +280,53 @@ describe('reporte mensual (CU-05)', () => {
     URL.createObjectURL = vi.fn(() => 'blob:reporte')
     URL.revokeObjectURL = vi.fn()
     const { user } = renderApp('/reportes', { usuario: makeUsuario('VENDEDOR') })
-    await user.click(await screen.findByRole('button', { name: /Descargar Excel/ }))
-    expect(await screen.findByText('Descargado reporte-mensual-2026-11.xlsx')).toBeInTheDocument()
-    expect(formato).toBe('xlsx')
+    await user.clear(await screen.findByLabelText('Desde'))
+    await user.type(screen.getByLabelText('Desde'), '2026-11-01')
+    await user.clear(screen.getByLabelText('Hasta'))
+    await user.type(screen.getByLabelText('Hasta'), '2026-11-30')
+    await user.click(screen.getByRole('checkbox', { name: 'Pendientes' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Cancelados' }))
+    await screen.findByRole('option', { name: 'Luque' })
+    await user.selectOptions(screen.getByLabelText(/Zona/), 'Luque')
+    await user.click(screen.getByRole('button', { name: /Descargar Excel/ }))
+
+    expect(await screen.findByText('Descargado reporte-2026-11-01_2026-11-30.xlsx')).toBeInTheDocument()
+    const enviados = params as URLSearchParams | null
+    expect(enviados?.get('desde')).toBe('2026-11-01')
+    expect(enviados?.get('hasta')).toBe('2026-11-30')
+    expect(enviados?.get('estados')).toBe('pendiente,entregado,cerrado')
+    expect(enviados?.get('zonaId')).toBe(zona._id)
+    expect(enviados?.get('formato')).toBe('xlsx')
+  })
+
+  it('no deja descargar sin estados ni con el rango invertido', async () => {
+    const { user } = renderApp('/reportes', { usuario: makeUsuario('VENDEDOR') })
+    for (const nombre of ['Entregados (falta rendir)', 'Cerrados (rendidos)', 'Cancelados']) {
+      await user.click(await screen.findByRole('checkbox', { name: nombre }))
+    }
+    expect(screen.getByText('Elegí al menos un estado.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Descargar PDF/ })).toBeDisabled()
+
+    await user.click(screen.getByRole('checkbox', { name: 'Cancelados' }))
+    await user.clear(screen.getByLabelText('Desde'))
+    await user.type(screen.getByLabelText('Desde'), '2099-01-01')
+    expect(screen.getByText('"Desde" no puede ser posterior a "Hasta".')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Descargar Excel/ })).toBeDisabled()
   })
 })
 
 describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
   const delivery = makeUsuario('REPARTIDOR')
 
-  it('el delivery ve primero los asignados a él y puede tomarlos', async () => {
+  it('el delivery ve solo los asignados a él y puede tomarlos', async () => {
     const asignado = makePedido({ _id: '6737c000c2b4e8a1d4f00201', numero: 61, nombreCliente: 'CLIENTE ASIGNADO', repartidorId: delivery._id, asignadoPor: 'ZONA' })
     let tomarBody: string | undefined
     server.use(
       http.get(`${API}/pedidos`, ({ request }) => {
         const params = new URL(request.url).searchParams
-        if (params.get('repartidorId') === delivery._id) return HttpResponse.json(paginated([asignado]))
-        expect(params.get('sinAsignar')).toBe('true')
-        return HttpResponse.json(paginated([makePedido()]))
+        expect(params.get('estado')).toBe('INICIADO')
+        expect(params.get('sinAsignar')).toBeNull()
+        return HttpResponse.json(paginated([asignado]))
       }),
       http.post(`${API}/pedidos/:id/tomar`, async ({ request, params }) => {
         expect(params.id).toBe(asignado._id)
@@ -232,17 +336,66 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     )
     const { user } = renderApp('/entregas', { usuario: delivery })
 
-    const seccion = (await screen.findByRole('heading', { name: /Asignados a vos/ })).closest('section')!
-    expect(within(seccion).getByText('CLIENTE ASIGNADO')).toBeInTheDocument()
-    expect(within(seccion).getByText(/tomalo cuando lo retires/)).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Disponibles para todos' })).toBeInTheDocument()
+    const card = (await screen.findByText('CLIENTE ASIGNADO')).closest('li')!
+    expect(within(card).getByText(/Tomalo cuando retires el paquete/)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Disponibles para todos' })).not.toBeInTheDocument()
 
-    await user.click(within(seccion).getByRole('button', { name: 'Tomar pedido' }))
+    await user.click(within(card).getByRole('button', { name: 'Tomar pedido' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('¿Tomar el pedido #61?')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Tomar pedido' }))
     expect(await screen.findByText(/Pedido #61 tomado/)).toBeInTheDocument()
     expect(tomarBody).toBe('')
+  })
+
+  it('busca por número en todos los estados, y al borrar vuelve a la pestaña (CU-06)', async () => {
+    const pedidos = [
+      makePedido({ _id: '6737c000c2b4e8a1d4f00211', numero: 61, nombreCliente: 'CLIENTE ASIGNADO', repartidorId: delivery._id }),
+      makePedido({ _id: '6737c000c2b4e8a1d4f00212', numero: 72, nombreCliente: 'CLIENTE ENTREGADO', repartidorId: delivery._id, estado: 'ENTREGADO', entregadoAt: '2026-12-10T15:00:00.000Z' }),
+    ]
+    const consultas: string[] = []
+    server.use(
+      http.get(`${API}/pedidos`, ({ request }) => {
+        const params = new URL(request.url).searchParams
+        const numero = params.get('numero')
+        const estado = params.get('estado')
+        if (numero) consultas.push(`${numero}/${estado}`)
+        return HttpResponse.json(paginated(pedidos.filter((pedido) => (!numero || pedido.numero === Number(numero)) && (!estado || pedido.estado === estado))))
+      }),
+    )
+    const { user, router } = renderApp('/entregas', { usuario: delivery })
+    await screen.findByText('CLIENTE ASIGNADO')
+
+    const buscador = screen.getByRole('textbox', { name: 'Buscar por número de pedido' })
+    await user.type(buscador, '#72')
+    expect(buscador).toHaveValue('72')
+    expect(await screen.findByText('CLIENTE ENTREGADO')).toBeInTheDocument()
+    expect(screen.queryByText('CLIENTE ASIGNADO')).not.toBeInTheDocument()
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    expect(router.state.location.search).toBe('?numero=72')
+    // Una sola consulta, sin estado: ni una por tecla ni solo la pestaña abierta.
+    expect(consultas).toEqual(['72/null'])
+
+    await user.type(buscador, '9')
+    expect(await screen.findByText('No tenés el pedido #729')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Borrar búsqueda' }))
+    expect(await screen.findByText('CLIENTE ASIGNADO')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Asignados' })).toHaveAttribute('aria-selected', 'true')
+    expect(router.state.location.search).toBe('')
+  })
+
+  it('al volver del detalle sigue la búsqueda', async () => {
+    const pedido = makePedido({ numero: 61, nombreCliente: 'CLIENTE ASIGNADO', repartidorId: delivery._id })
+    server.use(
+      http.get(`${API}/pedidos`, () => HttpResponse.json(paginated([pedido]))),
+      http.get(`${API}/pedidos/:id`, () => HttpResponse.json(pedido)),
+    )
+    const { user, router } = renderApp('/entregas?tab=pendientes&numero=61', { usuario: delivery })
+    await user.click(await screen.findByRole('link', { name: 'CLIENTE ASIGNADO' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/entregas/${pedido._id}`))
+    await router.navigate(-1)
+    expect(await screen.findByRole('textbox', { name: 'Buscar por número de pedido' })).toHaveValue('61')
   })
 
   it.each([
@@ -292,14 +445,47 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     expect(body).toEqual({ pagoDirectoVendedor: false })
   })
 
+  it('pago mixto: viene marcado con el monto cargado y el delivery puede corregirlo', async () => {
+    // Venta 350.000: el vendedor cargó 100.000 por transferencia; en la realidad fueron 150.000.
+    const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id, totalVenta: 350000, montoTransferencia: 100000, montoTotal: 250000 })
+    let body: unknown
+    server.use(
+      http.get(`${API}/pedidos`, () => HttpResponse.json(paginated([tomado]))),
+      http.post(`${API}/pedidos/:id/entregar`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ ...tomado, estado: 'ENTREGADO', montoTransferencia: 150000, montoTotal: 200000 })
+      }),
+    )
+    const { user } = renderApp('/entregas?tab=pendientes', { usuario: delivery })
+
+    await user.click(await screen.findByRole('button', { name: /Marcar como entregado/ }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('radio', { name: /Pago mixto/ })).toBeChecked()
+    const monto = within(dialog).getByLabelText('Transferido al vendedor')
+    expect(monto).toHaveValue('100.000')
+    await user.clear(monto)
+    await user.type(monto, '400000')
+    expect(within(dialog).getByText('No puede superar el total que paga el cliente')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Sí, fue entregado' })).toBeDisabled()
+    await user.clear(monto)
+    await user.type(monto, '150000')
+    expect(within(dialog).getByText('Cobré en efectivo: 200.000 Gs')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Sí, fue entregado' }))
+
+    expect(await screen.findByText(/marcado como entregado/)).toBeInTheDocument()
+    expect(body).toEqual({ montoTransferencia: 150000 })
+  })
+
   it('el delivery cancela un pedido que tomó (el cliente no atiende)', async () => {
     const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id, numero: 72 })
     let cancelado = false
+    let body: unknown
     server.use(
       http.get(`${API}/pedidos`, () => HttpResponse.json(paginated(cancelado ? [] : [tomado]))),
-      http.post(`${API}/pedidos/:id/cancelar`, () => {
+      http.post(`${API}/pedidos/:id/cancelar`, async ({ request }) => {
+        body = await request.json()
         cancelado = true
-        return HttpResponse.json({ ...tomado, estado: 'CANCELADO', canceladoAt: '2026-11-15T23:00:00.000Z' })
+        return HttpResponse.json({ ...tomado, estado: 'CANCELADO', canceladoAt: '2026-11-15T23:00:00.000Z', motivoCancelacion: 'El cliente no atiende' })
       }),
     )
     const { user } = renderApp('/entregas?tab=pendientes', { usuario: delivery })
@@ -308,10 +494,34 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('¿Cancelar el pedido #72?')).toBeInTheDocument()
     expect(within(dialog).getByText(/coordiná con el vendedor para devolverlo/)).toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: 'Cancelar pedido' }))
+    const confirmar = within(dialog).getByRole('button', { name: 'Cancelar pedido' })
+    // CU-25: sin motivo (o solo espacios) no se puede confirmar.
+    expect(confirmar).toBeDisabled()
+    const motivo = within(dialog).getByLabelText('Motivo')
+    await user.type(motivo, '   ')
+    expect(confirmar).toBeDisabled()
+    await user.type(motivo, 'El cliente no atiende ')
+    expect(within(dialog).getByText(/25\/500/)).toBeInTheDocument()
+    await user.click(confirmar)
 
     expect(await screen.findByText('Pedido #72 cancelado.')).toBeInTheDocument()
     expect(cancelado).toBe(true)
+    expect(body).toEqual({ motivo: 'El cliente no atiende' })
+  })
+
+  it('el detalle de un cancelado muestra el motivo y quién canceló, o "Sin motivo registrado" en los viejos', async () => {
+    const conMotivo = makePedido({ estado: 'CANCELADO', canceladoAt: '2026-11-15T23:00:00.000Z', motivoCancelacion: 'El cliente no atiende', canceladoPor: delivery._id, canceladoPorNombre: 'Juan Delivery' })
+    server.use(http.get(`${API}/pedidos/:id`, () => HttpResponse.json(conMotivo)))
+    const vista = renderApp(`/pedidos/${conMotivo._id}`, { usuario: makeUsuario('VENDEDOR') })
+    expect(await screen.findByText('El cliente no atiende')).toBeInTheDocument()
+    expect(screen.getByText('Canceló: Juan Delivery')).toBeInTheDocument()
+    vista.unmount()
+
+    const viejo = makePedido({ estado: 'CANCELADO', canceladoAt: '2026-11-15T23:00:00.000Z', motivoCancelacion: '', canceladoPor: null })
+    server.use(http.get(`${API}/pedidos/:id`, () => HttpResponse.json(viejo)))
+    renderApp(`/pedidos/${viejo._id}`, { usuario: makeUsuario('VENDEDOR') })
+    expect(await screen.findByText('Sin motivo registrado')).toBeInTheDocument()
+    expect(screen.queryByText(/Canceló:/)).not.toBeInTheDocument()
   })
 
   it('el detalle de un pedido entregado muestra cómo se cobró, al vendedor y al delivery', async () => {
@@ -329,7 +539,7 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
   it('un pedido con pago directo le avisa al delivery que no cobre', async () => {
     server.use(http.get(`${API}/pedidos`, ({ request }) => {
       const params = new URL(request.url).searchParams
-      return HttpResponse.json(paginated(params.get('sinAsignar') ? [makePedido({ pagoDirectoVendedor: true, montoTotal: 0 })] : []))
+      return HttpResponse.json(paginated(params.get('estado') === 'INICIADO' ? [makePedido({ repartidorId: delivery._id, pagoDirectoVendedor: true, montoTotal: 0 })] : []))
     }))
     renderApp('/entregas', { usuario: delivery })
     expect(await screen.findByText(/No cobrar: el cliente ya le pagó al vendedor/)).toBeInTheDocument()
@@ -361,6 +571,35 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     expect(body).toEqual({ repartidorId: delivery._id })
   })
 
+  it('el seguimiento muestra cuándo se le asignó el delivery', async () => {
+    const historialAsignaciones = [{ repartidorId: delivery._id, por: makeUsuario('ADMIN')._id, at: '2026-12-20T15:00:00.000Z' }]
+    let pedido = makePedido({ repartidorId: delivery._id, asignadoPor: 'ADMIN', historialAsignaciones })
+    server.use(http.get(`${API}/pedidos/:id`, () => HttpResponse.json(pedido)))
+    const vista = renderApp(`/pedidos/${pedido._id}`, { usuario: makeUsuario('VENDEDOR') })
+    expect((await screen.findByText('Asignado', { selector: 'li span' })).closest('li')).toHaveTextContent('20/12/2026, 12:00')
+    vista.unmount()
+
+    pedido = makePedido()
+    renderApp(`/pedidos/${pedido._id}`, { usuario: makeUsuario('VENDEDOR') })
+    expect((await screen.findByText('Asignado', { selector: 'li span' })).closest('li')).toHaveTextContent('Pendiente')
+  })
+
+  it('el vendedor ve el nombre y el contacto del delivery', async () => {
+    let pedido = makePedido({ repartidorId: delivery._id, repartidor: { nombre: 'Carlos Gómez', contacto: '0991 585 513', activo: true } })
+    server.use(http.get(`${API}/pedidos/:id`, () => HttpResponse.json(pedido)))
+    const vista = renderApp(`/pedidos/${pedido._id}`, { usuario: makeUsuario('VENDEDOR') })
+    const seccion = (await screen.findByRole('heading', { name: 'Delivery' })).parentElement!.parentElement!
+    expect(within(seccion).getByText('Carlos Gómez')).toBeInTheDocument()
+    expect(within(seccion).getByRole('link', { name: /0991 585 513.*llamar/ })).toHaveAttribute('href', expect.stringMatching(/^tel:/))
+    expect(within(seccion).getByRole('link', { name: /WhatsApp/ })).toBeInTheDocument()
+    vista.unmount()
+
+    pedido = makePedido({ repartidor: null })
+    renderApp(`/pedidos/${pedido._id}`, { usuario: makeUsuario('VENDEDOR') })
+    await screen.findByText('Importes')
+    expect(screen.queryByRole('heading', { name: 'Delivery' })).not.toBeInTheDocument()
+  })
+
   it('el vendedor puede editar un pedido asignado que nadie tomó', async () => {
     const pedido = makePedido({ repartidorId: delivery._id, asignadoPor: 'ZONA' })
     server.use(http.get(`${API}/pedidos/:id`, () => HttpResponse.json(pedido)))
@@ -387,6 +626,22 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     expect(await screen.findByText('Cambios guardados.')).toBeInTheDocument()
     expect(body).toEqual({ nombreCliente: pedido.nombreCliente })
     expect(router.state.location.pathname).toBe(`/pedidos/${pedido._id}`)
+  })
+
+  it.each([
+    ['INICIADO', false],
+    ['ENTREGADO', true],
+  ] as const)('al editar un pedido viejo %s, el envío incluido en el precio se conserva: %s', async (estado, incluido) => {
+    // Se guardó cobrando 310.000: el precio ya incluía los 40.000 del envío.
+    const pedido = makePedido({ estado, montoTotal: 310000, montoARendir: 270000 })
+    server.use(
+      http.get(`${API}/pedidos/:id`, () => HttpResponse.json(pedido)),
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([makeZona()]))),
+    )
+    renderApp(`/admin/pedidos/${pedido._id}/editar`, { usuario: makeUsuario('ADMIN') })
+    await screen.findByRole('button', { name: 'Guardar cambios' })
+    expect(screen.queryAllByText(/Delivery \(incluido en el precio\)/).length > 0).toBe(incluido)
+    expect(screen.queryAllByText('350.000 Gs').length > 0).toBe(!incluido)
   })
 
   it('al editar, los campos obligatorios vacíos siguen sin poder guardarse', async () => {
@@ -425,6 +680,7 @@ describe('pantalla Deliverys (CU-14)', () => {
               asignados: 3,
               tomados: 4,
               zonas: [{ zonaId: '6737b000c2b4e8a1d4f00010', zonaNombre: 'Asunción', total: 4, asignados: 1, tomados: 3 }],
+              pendienteRendir: { pedidos: 3, monto: 410000 },
             },
           ],
           sinAsignar: { total: 2, asignados: 2, tomados: 0, zonas: [] },
@@ -444,30 +700,222 @@ describe('pantalla Deliverys (CU-14)', () => {
       `/admin/pedidos?activos=true&repartidorId=${delivery._id}&zonaId=6737b000c2b4e8a1d4f00010`,
     )
     expect(screen.getByRole('link', { name: 'Ver 2 pedidos sin asignar' })).toHaveAttribute('href', '/admin/pedidos?activos=true&sinAsignar=true')
+    expect(screen.getByRole('link', { name: 'Ver los 3 pedidos sin rendir de Carlos Gómez' })).toHaveAttribute(
+      'href',
+      `/admin/pedidos?estado=ENTREGADO&rendido=false&repartidorId=${delivery._id}`,
+    )
+  })
+
+  it('"Rindió todo" marca como rendidos todos los pendientes del delivery (CU-18)', async () => {
+    const delivery = makeUsuario('REPARTIDOR')
+    let body: unknown
+    const carga = (pedidos: number, monto: number) => ({
+      repartidorId: delivery._id, nombre: 'Carlos Gómez', activo: true, total: 0, asignados: 0, tomados: 0, zonas: [], pendienteRendir: { pedidos, monto },
+    })
+    server.use(
+      http.get(`${API}/pedidos/resumen-deliverys`, () =>
+        HttpResponse.json({ datos: [body ? carga(0, 0) : carga(3, 410000)], sinAsignar: { total: 0, asignados: 0, tomados: 0, zonas: [] } }),
+      ),
+      http.post(`${API}/pedidos/rendicion`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ actualizados: 3 })
+      }),
+    )
+    const { user } = renderApp('/admin/deliverys', { usuario: makeUsuario('ADMIN') })
+
+    expect(await screen.findByText('410.000 Gs')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Rindió todo/ }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/sus 3 pedidos entregados sin rendir \(410\.000 Gs\)/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Sí, rindió todo' }))
+
+    expect(await screen.findByText('3 pedidos marcados como rendido.')).toBeInTheDocument()
+    expect(body).toEqual({ repartidorId: delivery._id, rendido: true })
+    expect(await screen.findByText('Rindió todo lo que cobró.')).toBeInTheDocument()
   })
 })
 
-describe('catálogo de productos (CU-15)', () => {
+describe('rendición de los deliverys (CU-18)', () => {
+  it('el admin selecciona entregados y los marca como rendidos con la fecha elegida', async () => {
+    const delivery = makeUsuario('REPARTIDOR')
+    const entregado = (id: string, numero: number, montoTotal: number, extra: Partial<Pedido> = {}) =>
+      makePedido({ _id: id, numero, estado: 'ENTREGADO', repartidorId: delivery._id, entregadoAt: '2026-12-10T15:00:00.000Z', montoTotal, ...extra })
+    const pedidos = [
+      entregado('6737c000c2b4e8a1d4f00401', 81, 120000),
+      entregado('6737c000c2b4e8a1d4f00402', 82, 80000),
+      entregado('6737c000c2b4e8a1d4f00403', 83, 50000, { rendidoAt: '2026-12-12T03:00:00.000Z' }),
+      makePedido({ _id: '6737c000c2b4e8a1d4f00404', numero: 84, estado: 'TOMADO', repartidorId: delivery._id }),
+    ]
+    let query: URLSearchParams | undefined
+    let body: unknown
+    server.use(
+      http.get(`${API}/pedidos`, ({ request }) => {
+        const params = new URL(request.url).searchParams
+        // El contador de entregados (limite=1) no es la lista.
+        if (params.get('limite') !== '1') query = params
+        return HttpResponse.json(paginated(pedidos))
+      }),
+      http.get(`${API}/usuarios`, () => HttpResponse.json(paginated([delivery]))),
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([]))),
+      http.post(`${API}/pedidos/rendicion`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ actualizados: 2 })
+      }),
+    )
+    const { user } = renderApp(`/admin/pedidos?estado=ENTREGADO&rendido=false&repartidorId=${delivery._id}`, { usuario: makeUsuario('ADMIN') })
+
+    expect(await screen.findAllByText('#81')).not.toHaveLength(0)
+    expect(screen.getAllByText('Rendido 12/12/2026')).not.toHaveLength(0)
+    expect(query?.get('rendido')).toBe('false')
+    expect(screen.getByLabelText('Rendición')).toHaveValue('false')
+    await user.click(screen.getByRole('checkbox', { name: 'Seleccionar todos los pedidos de la página' }))
+    const barra = screen.getByRole('region', { name: 'Pedidos seleccionados' })
+    expect(within(barra).getByText('4 pedidos seleccionados')).toBeInTheDocument()
+    // El pedido en curso se puede seleccionar (para imprimir), pero no entra en la rendición.
+    expect(within(barra).getByText('Cobrado por el delivery: 250.000 Gs')).toBeInTheDocument()
+    // Uno ya estaba rendido: se puede desmarcar aparte.
+    expect(within(barra).getByRole('button', { name: 'Desmarcar (1)' })).toBeInTheDocument()
+
+    const fecha = within(barra).getByLabelText('Fecha de rendición')
+    await user.clear(fecha)
+    await user.type(fecha, '2026-12-15')
+    await user.click(within(barra).getByRole('button', { name: 'Marcar como rendidos (2)' }))
+
+    expect(await screen.findByText('2 pedidos marcados como rendido.')).toBeInTheDocument()
+    expect(body).toEqual({ ids: ['6737c000c2b4e8a1d4f00401', '6737c000c2b4e8a1d4f00402'], rendido: true, fecha: '2026-12-15' })
+    expect(screen.queryByRole('region', { name: 'Pedidos seleccionados' })).not.toBeInTheDocument()
+  })
+
+  it('el admin imprime los pedidos seleccionados, una hoja por pedido', async () => {
+    const delivery = makeUsuario('REPARTIDOR')
+    const pedidos = [
+      makePedido({ _id: '6737c000c2b4e8a1d4f00412', numero: 92, nombreCliente: 'Ana Duarte', repartidorId: delivery._id, estado: 'TOMADO', observaciones: 'Tocar timbre' }),
+      makePedido({
+        _id: '6737c000c2b4e8a1d4f00411',
+        numero: 91,
+        nombreCliente: 'Bruno Sosa',
+        pagoDirectoVendedor: true,
+        ubicacionEntrega: { direccion: 'https://maps.app.goo.gl/abc123' },
+      }),
+      makePedido({ _id: '6737c000c2b4e8a1d4f00413', numero: 93, nombreCliente: 'Carla Ríos' }),
+    ]
+    server.use(
+      http.get(`${API}/pedidos`, () => HttpResponse.json(paginated(pedidos))),
+      http.get(`${API}/usuarios`, ({ request }) =>
+        HttpResponse.json(paginated(new URL(request.url).searchParams.get('rol') === 'REPARTIDOR' ? [delivery] : [])),
+      ),
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([]))),
+    )
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {
+      // Al abrir el diálogo, las hojas ya están en la página.
+      const hojas = within(screen.getByTestId('impresion-pedidos')).getAllByRole('article')
+      expect(hojas.map((hoja) => hoja.getAttribute('aria-label'))).toEqual(['Pedido #91', 'Pedido #92'])
+    })
+    const { user } = renderApp('/admin/pedidos', { usuario: makeUsuario('ADMIN') })
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Seleccionar el pedido #92' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Seleccionar el pedido #91' }))
+    const barra = screen.getByRole('region', { name: 'Pedidos seleccionados' })
+    // Sin entregados en la selección no hay nada que rendir.
+    expect(within(barra).queryByRole('button', { name: /Marcar como rendidos/ })).not.toBeInTheDocument()
+    await user.click(within(barra).getByRole('button', { name: 'Imprimir' }))
+
+    expect(print).toHaveBeenCalledTimes(1)
+    const [bruno, ana] = within(screen.getByTestId('impresion-pedidos')).getAllByRole('article')
+    expect(within(ana).getByText('Ana Duarte')).toBeInTheDocument()
+    expect(within(ana).getByText(`${delivery.nombre} · ${delivery.contacto}`)).toBeInTheDocument()
+    expect(within(ana).getByText('Tocar timbre')).toBeInTheDocument()
+    expect(within(ana).getByText('350.000 Gs')).toBeInTheDocument()
+    expect(within(bruno).getByText('No cobrar')).toBeInTheDocument()
+    expect(within(bruno).getByText('https://maps.app.goo.gl/abc123')).toBeInTheDocument()
+    // En el estado y en el delivery.
+    expect(within(bruno).getAllByText('Sin asignar')).toHaveLength(2)
+
+    // Al cerrar el diálogo de impresión, las hojas se van.
+    window.dispatchEvent(new Event('afterprint'))
+    await waitFor(() => expect(screen.queryByTestId('impresion-pedidos')).not.toBeInTheDocument())
+    print.mockRestore()
+  })
+
+  it('imprime el delivery asignado después de seleccionar, aunque el pedido salga del listado', async () => {
+    const delivery = makeUsuario('REPARTIDOR')
+    let pedido = makePedido({ numero: 94 })
+    server.use(
+      http.get(`${API}/pedidos`, ({ request }) => {
+        const sinAsignar = new URL(request.url).searchParams.get('sinAsignar') === 'true'
+        return HttpResponse.json(paginated(sinAsignar && pedido.repartidorId ? [] : [pedido]))
+      }),
+      http.post(`${API}/pedidos/:id/asignar`, () => {
+        pedido = { ...pedido, repartidorId: delivery._id, asignadoPor: 'ADMIN' }
+        return HttpResponse.json(pedido)
+      }),
+      http.get(`${API}/usuarios`, ({ request }) =>
+        HttpResponse.json(paginated(new URL(request.url).searchParams.get('rol') === 'REPARTIDOR' ? [delivery] : [])),
+      ),
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([]))),
+    )
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    const { user } = renderApp('/admin/pedidos?estado=SIN_ASIGNAR', { usuario: makeUsuario('ADMIN') })
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Seleccionar el pedido #94' }))
+    await user.click(screen.getAllByRole('button', { name: /^Asignar/ })[0]!)
+    const dialog = screen.getByRole('dialog')
+    await user.selectOptions(within(dialog).getByLabelText('Delivery'), delivery._id)
+    await user.click(within(dialog).getByRole('button', { name: 'Guardar' }))
+    expect(await screen.findByText('Ningún pedido coincide con los filtros')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Imprimir' }))
+
+    const hoja = within(screen.getByTestId('impresion-pedidos')).getByRole('article')
+    expect(within(hoja).getByText(`${delivery.nombre} · ${delivery.contacto}`)).toBeInTheDocument()
+    expect(within(hoja).getByText('Asignado')).toBeInTheDocument()
+    window.dispatchEvent(new Event('afterprint'))
+    print.mockRestore()
+  })
+})
+
+describe('filtro por estado visible', () => {
+  const delivery = makeUsuario('REPARTIDOR')
+
+  it('separa "Sin asignar" de "Asignado" y no se contradice con el delivery elegido', async () => {
+    let query = new URLSearchParams()
+    server.use(
+      http.get(`${API}/pedidos`, ({ request }) => {
+        const params = new URL(request.url).searchParams
+        // El contador de entregados usa el mismo endpoint.
+        if (params.get('estado') !== 'ENTREGADO') query = params
+        return HttpResponse.json(paginated([]))
+      }),
+      http.get(`${API}/usuarios`, ({ request }) =>
+        HttpResponse.json(paginated(new URL(request.url).searchParams.get('rol') === 'REPARTIDOR' ? [delivery] : [])),
+      ),
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([]))),
+    )
+    const { user } = renderApp('/admin/pedidos', { usuario: makeUsuario('ADMIN') })
+    const estado = await screen.findByLabelText('Estado')
+    expect(within(estado).queryByRole('option', { name: 'Iniciado' })).not.toBeInTheDocument()
+
+    await user.selectOptions(estado, 'Asignado')
+    await waitFor(() => expect([query.get('estado'), query.get('sinAsignar')]).toEqual(['INICIADO', 'false']))
+    await user.selectOptions(estado, 'Sin asignar')
+    await waitFor(() => expect([query.get('estado'), query.get('sinAsignar')]).toEqual(['INICIADO', 'true']))
+
+    // Elegir un delivery saca "Sin asignar": la API ignoraría sinAsignar y mostraría asignados.
+    const selectDelivery = screen.getByLabelText('Delivery')
+    await within(selectDelivery).findByRole('option', { name: delivery.nombre })
+    await user.selectOptions(selectDelivery, delivery._id)
+    await waitFor(() => expect([query.get('estado'), query.get('repartidorId')]).toEqual([null, delivery._id]))
+    expect(estado).toHaveValue('')
+  })
+})
+
+describe('importes de un pedido del catálogo (CU-22)', () => {
   it('elegir un producto del catálogo completa precio y costo y muestra la ganancia', async () => {
     const zona = makeZona({ _id: '6737b000c2b4e8a1d4f00010', nombre: 'Luque', costoDelivery: 38000, requiereTransportadora: false })
-    const remera = {
-      _id: '6737d000c2b4e8a1d4f00001',
-      vendedorId: makeUsuario('VENDEDOR')._id,
-      nombre: 'Remera',
-      precioVenta: 45000,
-      costo: 30000,
-      activo: true,
-      createdAt: '2026-11-24T14:00:00.000Z',
-      updatedAt: '2026-11-24T14:00:00.000Z',
-    }
+    const remera = makeProductoGeneral({ precioProveedor: 30000, precioSugerido: 45000 })
     let body: Record<string, unknown> | undefined
     server.use(
       http.get(`${API}/zonas`, () => HttpResponse.json(paginated([zona]))),
-      http.get(`${API}/productos`, ({ request }) => {
-        const params = new URL(request.url).searchParams
-        expect(params.get('activo')).toBe('true')
-        return HttpResponse.json(paginated([remera]))
-      }),
+      ...conCatalogo(remera),
       http.post(`${API}/pedidos`, async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>
         return HttpResponse.json(makePedido({ _id: '6737c000c2b4e8a1d4f00300', numero: 62 }), { status: 201 })
@@ -479,24 +927,30 @@ describe('catálogo de productos (CU-15)', () => {
     await user.type(await screen.findByLabelText('Nombre del cliente'), 'SR. LIMMO PIPO')
     await user.type(screen.getByLabelText('Contacto'), '0981 222 333')
     await user.selectOptions(screen.getByLabelText('Zona de entrega'), zona._id)
-    await user.type(screen.getByRole('combobox', { name: 'Producto 1' }), 'Rem')
-    await user.click(await screen.findByRole('option', { name: /Remera/ }))
+    await agregarRemera(user)
     expect(screen.getByLabelText('Precio de venta')).toHaveValue('45.000')
-    expect(screen.getByText('Del catálogo')).toBeInTheDocument()
+    expect(screen.getByLabelText('Tu costo')).toHaveValue('30.000')
     const resumen = screen.getByText('Resumen').closest('div')!.parentElement!
     expect(within(resumen).getByText('Ganancia')).toBeInTheDocument()
+    // Venta 45.000 − costo 30.000: el envío lo paga el cliente aparte.
     expect(within(resumen).getByText('15.000 Gs')).toBeInTheDocument()
 
     await user.type(screen.getByLabelText(/Entrega: dirección o link/), 'Av. Principal 123, Luque')
-    await user.click(screen.getByLabelText(/El cliente ya le pagó al vendedor/))
+    await user.click(screen.getByRole('radio', { name: /Transferencia al vendedor/ }))
     expect(within(resumen).getByText('-38.000 Gs')).toBeInTheDocument()
+    // Pago mixto: 20.000 por transferencia al vendedor, el delivery cobra 63.000 (83.000 − 20.000) y a rendir queda 63.000 − 38.000.
+    await user.click(screen.getByRole('radio', { name: /Pago mixto/ }))
+    await user.type(screen.getByLabelText('Transferido al vendedor'), '20000')
+    expect(screen.getByText('El delivery cobra en efectivo: 63.000 Gs')).toBeInTheDocument()
+    expect(within(resumen).getByText('25.000 Gs')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Crear pedido' }))
 
     expect(await screen.findByText(/Pedido #62 creado/)).toBeInTheDocument()
     expect(body).toMatchObject({
-      productos: [{ nombre: 'Remera', cantidad: 1, precioUnitario: 45000, productoId: remera._id, costoUnitario: 30000 }],
-      pagoDirectoVendedor: true,
+      productos: [{ catalogoId: remera._id, varianteId: remera.variantes[0]._id, cantidad: 1, precioUnitario: 45000 }],
+      montoTransferencia: 20000,
     })
+    expect(body).not.toHaveProperty('pagoDirectoVendedor')
     expect(body).not.toHaveProperty('vendedorId')
   })
 })

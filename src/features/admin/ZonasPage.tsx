@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
-import { Controller, useForm } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 import { Link } from 'react-router'
 import { z } from 'zod'
 import { Button } from '@/components/ui/Button'
@@ -104,6 +104,9 @@ export function ZonasPage() {
                     )}
                   </div>
                   <div className="space-y-1 text-sm">
+                    <p className="tabular text-gris">
+                      {typeof zona.costoTercerizado === 'number' ? `Pago al tercerizado: ${formatGs(zona.costoTercerizado)}` : 'Sin tarifa para tercerizados'}
+                    </p>
                     <p className="flex items-center gap-1.5 text-gris">
                       <Icon name="truck" className="size-4 shrink-0" />
                       {zona.repartidorDefaultId
@@ -151,8 +154,10 @@ const schema = z.object({
   nombre: z.string().trim().min(1, 'Ingresá un nombre').max(150, 'Máximo 150 caracteres'),
   descripcion: z.string().trim().max(500, 'Máximo 500 caracteres'),
   costoDelivery: z.number({ error: 'Ingresá el costo' }).int().min(0, 'No puede ser negativo').max(1_000_000_000, 'Máximo 1.000.000.000 Gs'),
+  /** NaN = campo vacío: la zona queda sin tarifa para tercerizados. */
+  costoTercerizado: z.union([z.nan(), z.number().int().min(0, 'No puede ser negativo').max(1_000_000_000, 'Máximo 1.000.000.000 Gs')]),
   requiereTransportadora: z.boolean(),
-  /** '' = ninguno (los pedidos quedan disponibles para todos). */
+  /** '' = ninguno (los pedidos quedan sin asignar hasta que un admin los asigne). */
   repartidorDefaultId: z.string(),
   activa: z.boolean(),
 })
@@ -175,22 +180,31 @@ function ZonaFormDialog({ zona, repartidores, onClose }: { zona: Zona | null; re
           nombre: zona.nombre,
           descripcion: zona.descripcion ?? '',
           costoDelivery: zona.costoDelivery,
+          costoTercerizado: zona.costoTercerizado ?? Number.NaN,
           requiereTransportadora: zona.requiereTransportadora,
           repartidorDefaultId: zona.repartidorDefaultId ?? '',
           activa: zona.activa,
         }
-      : { nombre: '', descripcion: '', costoDelivery: Number.NaN, requiereTransportadora: false, repartidorDefaultId: '', activa: true },
+      : { nombre: '', descripcion: '', costoDelivery: Number.NaN, costoTercerizado: Number.NaN, requiereTransportadora: false, repartidorDefaultId: '', activa: true },
   })
+
+  const [costoDelivery, costoTercerizado] = useWatch({ control, name: ['costoDelivery', 'costoTercerizado'] })
+  const pierde = costoTercerizado > costoDelivery
 
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null)
     // '' en el formulario = ninguno; la API espera null (y al crear, mejor omitirlo).
-    const { repartidorDefaultId, ...resto } = values
-    const completo: Partial<ZonaInput> = { ...resto, repartidorDefaultId: repartidorDefaultId || null }
+    const { repartidorDefaultId, costoTercerizado, ...resto } = values
+    const conTarifa = !Number.isNaN(costoTercerizado)
+    const completo: Partial<ZonaInput> = {
+      ...resto,
+      costoTercerizado: conTarifa ? costoTercerizado : null,
+      repartidorDefaultId: repartidorDefaultId || null,
+    }
     // En edición solo se envía lo que cambió.
     const input: Partial<ZonaInput> = zona
       ? Object.fromEntries(Object.entries(completo).filter(([key]) => dirtyFields[key as keyof Values]))
-      : { ...resto, ...(repartidorDefaultId ? { repartidorDefaultId } : {}) }
+      : { ...resto, ...(conTarifa ? { costoTercerizado } : {}), ...(repartidorDefaultId ? { repartidorDefaultId } : {}) }
     if (zona && Object.keys(input).length === 0) return onClose()
     try {
       await guardar.mutateAsync({ id: zona?._id, input })
@@ -235,6 +249,26 @@ function ZonaFormDialog({ zona, repartidores, onClose }: { zona: Zona | null; re
             </Field>
           )}
         />
+        <Controller
+          control={control}
+          name="costoTercerizado"
+          render={({ field, fieldState }) => (
+            <Field
+              label="Costo delivery tercerizado"
+              optional
+              hint="Lo que le pagás por envío a un delivery tercerizado. Solo lo ven los administradores."
+              error={fieldState.error?.message}
+            >
+              {(a11y) => <MoneyInput {...a11y} ref={field.ref} name={field.name} value={field.value} onChange={field.onChange} onBlur={field.onBlur} placeholder="15.000" />}
+            </Field>
+          )}
+        />
+        {pierde && (
+          <p role="status" className="flex items-start gap-2 rounded-xl bg-cafe-50 px-3 py-2.5 text-sm text-cafe">
+            <Icon name="alert" className="mt-0.5 size-4 shrink-0" />
+            Le pagarías al tercerizado más de lo que cobrás por el envío: perdés {formatGs(costoTercerizado - costoDelivery)} por pedido.
+          </p>
+        )}
         <Field
           label="Delivery por defecto"
           optional
@@ -243,7 +277,7 @@ function ZonaFormDialog({ zona, repartidores, onClose }: { zona: Zona | null; re
         >
           {(a11y) => (
             <Select {...a11y} {...register('repartidorDefaultId')}>
-              <option value="">Ninguno (disponible para todos)</option>
+              <option value="">Ninguno (los pedidos quedan sin asignar)</option>
               {repartidores
                 .filter((usuario) => usuario.activo || usuario._id === zona?.repartidorDefaultId)
                 .map((usuario) => (

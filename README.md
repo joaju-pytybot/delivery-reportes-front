@@ -49,13 +49,14 @@ npm run dev
 Si la API corre en otro puerto, apuntar `API_PROXY_TARGET` ahí (p. ej. `http://localhost:3001`).
 
 Con el admin creado: iniciá sesión, cargá al menos una **zona** y después registrá
-vendedores y deliverys desde `/registro`.
+vendedores y deliverys desde `/registro`. Quedan pendientes hasta que el admin los acepta en **Usuarios**.
 
 ## Variables de entorno
 
 | Variable | Default | Descripción |
 |---|---|---|
 | `VITE_API_URL` | `/api/v1` | URL base que usa el navegador. En producción: `https://delivery-reportes-api.onrender.com/api/v1`, y el origen del front debe estar en `CORS_ORIGINS` del backend. |
+| `VITE_ESTADISTICAS_DESDE` | vacío | Primer día que muestran las estadísticas al entrar (`AAAA-MM-DD`). Lo anterior se ve cambiando "Desde". Vacío: sin límite. |
 | `API_PROXY_TARGET` | `http://localhost:3000` | Solo desarrollo: a dónde reenvía el proxy de Vite las llamadas a `/api`. |
 
 ## Scripts
@@ -73,14 +74,15 @@ vendedores y deliverys desde `/registro`.
 
 | Rol | Rutas | Puede |
 |---|---|---|
-| Vendedor | `/pedidos`, `/pedidos/nuevo`, `/pedidos/:id`, `/productos`, `/reportes` | Crear, ver, editar y cancelar sus pedidos (mientras estén INICIADOS, aunque estén asignados); marcar "el cliente ya me pagó"; catálogo con precio y costo; reporte mensual |
-| Delivery | `/entregas` (Disponibles / Pendientes / Entregados), `/reportes` | Ver primero los pedidos asignados a él, tomar disponibles, marcarlos como entregados, cancelar los suyos (asignados o tomados), subir la foto de la boleta de la transportadora |
-| Admin | `/admin/pedidos`, `/admin/deliverys`, `/admin/zonas`, `/admin/productos`, `/admin/usuarios`, `/reportes` | Todos los pedidos (crear a nombre de un vendedor, asignar o liberar el delivery), carga por delivery y zona, zonas con delivery por defecto, catálogos, usuarios y reportes |
+| Vendedor | `/pedidos`, `/pedidos/nuevo`, `/pedidos/:id`, `/catalogo`, `/estadisticas`, `/reportes` | Crear, ver, editar y cancelar sus pedidos (mientras estén sin asignar o asignados); marcar "el cliente ya me pagó"; ver el catálogo de la empresa y vender de ahí; estadísticas de sus pedidos (CU-29); reporte mensual |
+| Delivery | `/entregas` (Asignados / Pendientes / Entregados / Cancelados), `/reportes` | Ver solo los pedidos que le asignaron (no hay "disponibles para todos"), buscar uno por su número en cualquier estado, tomarlos al retirarlos, marcarlos como entregados, cancelar los suyos (asignados o tomados), subir la foto de la boleta de la transportadora |
+| Admin | `/admin/pedidos`, `/admin/deliverys`, `/admin/zonas`, `/admin/catalogo`, `/admin/usuarios`, `/admin/estadisticas`, `/reportes` | Todos los pedidos (crear a nombre de un vendedor, asignar o liberar el delivery), carga por delivery y zona, zonas con delivery por defecto, catálogo de la empresa (productos, stock y fotos), usuarios, estadísticas de pedidos y entregas (CU-29) y reportes |
 
-Ciclo del pedido: **Iniciado** (recibe su número `#N`) → *Asignado* (opcional: por el admin o
-por la zona; sigue siendo INICIADO) → **Tomado** → **Entregado** (o **Cancelado** mientras nadie
-lo tomó). El admin puede reasignar o liberar un pedido tomado. Las etiquetas visibles están en
-`src/features/pedidos/types.ts` (`estadoLabels`); "Asignado" lo arma `EstadoBadge`.
+Ciclo del pedido: **Sin asignar** (recibe su número `#N`; ningún delivery lo ve) → **Asignado** (por el
+admin o por la zona) → **Tomado** → **Entregado** (o **Cancelado** mientras nadie
+lo tomó). El admin puede reasignar o liberar un pedido tomado. En la API, "Sin asignar" y "Asignado"
+son el mismo estado, `INICIADO`, sin o con `repartidorId`: la conversión (`estadoVisible`) y las etiquetas
+(`estadoLabels`) están en `src/features/pedidos/types.ts`.
 
 ## Marca
 
@@ -100,9 +102,10 @@ src/
   features/
     auth/         sesión (localStorage + logout al vencer el JWT), login, registro, guards
     pedidos/      tipos, API + hooks de Query, formulario, listado, detalle, acciones, asignación
-    productos/    catálogo del vendedor (y buscador del formulario de pedido)
+    catalogo/     catálogo de la empresa (y selector del formulario de pedido)
     entregas/     vista mobile-first del delivery
     reportes/     descarga del reporte mensual (PDF o Excel)
+    estadisticas/ pedidos y entregados por día, semana o mes (admin, y el vendedor los suyos)
     admin/        pedidos, deliverys, zonas y usuarios
   lib/            cliente HTTP (ApiError), formatos (Gs, fechas en America/Asuncion)
   test/           MSW, fixtures y helper para montar la app
@@ -113,7 +116,11 @@ src/
 - **Importes:** enteros en guaraníes, formateados `es-PY` (`350.000 Gs`). El front muestra
   una vista previa (`calcularMontos`, con pago directo y ganancia), pero **los importes los
   calcula siempre el backend**: nunca se envían.
-- **A rendir:** la venta completa (el delivery lo paga el cliente dentro de lo que cobra el repartidor).
+- **El envío se suma al precio:** el vendedor carga lo que vale el producto. El delivery cobra venta + delivery
+  y a rendir = venta. Los pedidos cargados cuando el precio incluía el envío conservan esa regla, salvo que se
+  editen antes de que alguien los tome: ahí pasan a sumarlo (`envioAparte`, ver `cobraEnvioAparte` en `features/pedidos/cobro.ts`).
+- **Delivery tercerizado (CU-28):** el admin lo tilda en Deliverys y carga su tarifa por zona. Rinde todo lo que cobró y se le
+  paga aparte (`pagoDelivery`, fijado al entregar). El precio de la zona no cambia y solo el admin ve estos datos.
 - **Pago directo al vendedor:** el delivery no cobra (`montoTotal = 0`) y a rendir = −delivery.
 - **Costos:** el delivery nunca los recibe; el vendedor y el admin ven costo y ganancia.
 - **Boleta de depósito (CU-17):** la foto se comprime a JPEG en el navegador y se sube directo a
@@ -129,7 +136,7 @@ src/
 - **Fechas:** se muestran y filtran en hora de Paraguay; los filtros `desde`/`hasta` se envían
   como ISO con offset en un intervalo `[desde, hasta)`.
 - **Rate limit:** la API permite 300 requests cada 15 min por IP, así que la lista de pedidos
-  disponibles del delivery se refresca cada 30 s y solo con la pestaña visible.
+  asignados del delivery se refresca cada 30 s y solo con la pestaña visible.
 
 ## Deploy
 

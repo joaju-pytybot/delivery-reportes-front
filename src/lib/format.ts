@@ -22,6 +22,15 @@ export function parseEntero(text: string): number | null {
   return Number(digits)
 }
 
+/**
+ * Un importe pegado con decimales ("45.000,00", "45,000.50") sin ellos: el guaraní no los usa y, si no,
+ * se leerían como dígitos (45.000,00 → 4.500.000). Null si el texto no trae decimales.
+ */
+export function sinDecimales(text: string): string | null {
+  const partes = /^(\D*\d[\d.,\s]*)[.,]\d{1,2}\D*$/.exec(text)
+  return partes ? partes[1] : null
+}
+
 const fecha = new Intl.DateTimeFormat('es-PY', { timeZone: TIME_ZONE, day: '2-digit', month: '2-digit', year: 'numeric' })
 const fechaHora = new Intl.DateTimeFormat('es-PY', {
   timeZone: TIME_ZONE,
@@ -62,23 +71,7 @@ export function finDiaExclusivoISO(date: string) {
   return inicioDiaISO(next.toISOString().slice(0, 10))
 }
 
-/** Año y mes actuales en Paraguay. */
-export function mesActual(now = new Date()) {
-  const [anio, mes] = toISODate(now).split('-').map(Number)
-  return { anio, mes }
+/** Primer día del mes de una fecha calendario: "2026-12-20" → "2026-12-01". */
+export function inicioMes(date: string = toISODate()) {
+  return `${date.slice(0, 8)}01`
 }
-
-export const MESES = [
-  'Enero',
-  'Febrero',
-  'Marzo',
-  'Abril',
-  'Mayo',
-  'Junio',
-  'Julio',
-  'Agosto',
-  'Septiembre',
-  'Octubre',
-  'Noviembre',
-  'Diciembre',
-] as const

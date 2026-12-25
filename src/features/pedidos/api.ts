@@ -1,20 +1,35 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { catalogoKeys } from '@/features/catalogo/api'
 import { apiFetch } from '@/lib/api/client'
 import { finDiaExclusivoISO, inicioDiaISO } from '@/lib/format'
 import type { Paginated } from '@/lib/types'
-import type { CreatePedidoPayload, Pedido, PedidoFiltros, UpdatePedidoPayload } from './types'
+import type { CreatePedidoPayload, Estado, Pedido, PedidoFiltros, UpdatePedidoPayload } from './types'
 
 export type Transicion = 'tomar' | 'entregar' | 'cancelar'
 
-/** Único body aceptado por una transición: el método de cobro al entregar (CU-08). */
-export interface TransicionBody {
-  pagoDirectoVendedor: boolean
+/**
+ * Body de una transición: al entregar, cómo se cobró (CU-08), pago directo o monto transferido;
+ * al cancelar, el motivo (CU-25, obligatorio para los tres roles). Tomar no lleva body.
+ */
+export type TransicionBody = { pagoDirectoVendedor: boolean } | { montoTransferencia: number } | { motivo: string }
+
+/**
+ * CU-26 (solo ADMIN): pasar el pedido a cualquier estado, con el motivo. `fecha` (YYYY-MM-DD) solo
+ * con ENTREGADO: el día de la entrega (sin ella, ahora); en un pedido ya entregado, corrige esa fecha.
+ */
+export interface CambioEstadoBody {
+  estado: Estado
+  motivo: string
+  fecha?: string
 }
 
 /** Traduce los filtros de UI (días calendario) al contrato de la API (ISO con offset, [desde, hasta)). */
-export function toListQuery({ desde, hasta, ...rest }: PedidoFiltros) {
+export function toListQuery({ desde, hasta, estado, ...rest }: PedidoFiltros) {
+  const iniciado = estado === 'SIN_ASIGNAR' || estado === 'ASIGNADO'
   return {
     ...rest,
+    // Para la API los dos son INICIADO; los separa si tienen delivery.
+    ...(iniciado ? { estado: 'INICIADO' as const, sinAsignar: estado === 'SIN_ASIGNAR' } : { estado }),
     desde: desde ? inicioDiaISO(desde) : undefined,
     hasta: hasta ? finDiaExclusivoISO(hasta) : undefined,
   }
@@ -25,15 +40,19 @@ export const pedidosApi = {
   get: (id: string) => apiFetch<Pedido>(`/pedidos/${id}`),
   create: (payload: CreatePedidoPayload) => apiFetch<Pedido>('/pedidos', { method: 'POST', body: payload }),
   update: (id: string, payload: UpdatePedidoPayload) => apiFetch<Pedido>(`/pedidos/${id}`, { method: 'PATCH', body: payload }),
-  // Tomar y cancelar no llevan body (el backend rechaza campos desconocidos).
-  // Entregar manda cómo se cobró (CU-08): `pagoDirectoVendedor` true = transferencia al vendedor, false = contraentrega.
+  // Tomar no lleva body (el backend rechaza campos desconocidos). Cancelar manda { motivo } (CU-25).
+  // Entregar manda cómo se cobró (CU-08): todo al vendedor, todo contraentrega o el monto transferido (mixto).
   transicion: (id: string, accion: Transicion, body?: TransicionBody) => apiFetch<Pedido>(`/pedidos/${id}/${accion}`, { method: 'POST', body }),
   /** CU-12: asignar, cambiar o liberar (`null`) el delivery. Solo ADMIN. */
   resumenDeliverys: () => apiFetch<ResumenDeliverys>('/pedidos/resumen-deliverys'),
+  rendicion: (body: RendicionBody) => apiFetch<{ actualizados: number }>('/pedidos/rendicion', { method: 'POST', body }),
+  /** CU-28: registrar (o deshacer) el pago del envío a los deliverys tercerizados. Solo ADMIN. */
+  pagoDelivery: (body: PagoDeliveryBody) => apiFetch<{ actualizados: number }>('/pedidos/pago-delivery', { method: 'POST', body }),
   asignar: (id: string, repartidorId: string | null) => apiFetch<Pedido>(`/pedidos/${id}/asignar`, { method: 'POST', body: { repartidorId } }),
+  cambiarEstado: (id: string, body: CambioEstadoBody) => apiFetch<Pedido>(`/pedidos/${id}/estado`, { method: 'POST', body }),
 }
 
-/** Carga en curso (Iniciado asignado + Tomado) por delivery y por zona (CU-14). */
+/** Carga en curso (Asignado + Tomado) por delivery y por zona (CU-14). */
 export interface CargaZona {
   zonaId: string
   zonaNombre: string
@@ -51,12 +70,32 @@ export interface CargaDelivery {
   asignados: number
   tomados: number
   zonas: CargaZona[]
+  /** CU-18: entregados cuyo cobro (montoTotal) el delivery todavía no rindió, de cualquier fecha. No viene en APIs anteriores. */
+  pendienteRendir?: { pedidos: number; monto: number }
+  /** CU-28: cobra por envío. No viene en APIs anteriores. */
+  tercerizado?: boolean
+  /** CU-28: envíos entregados que falta pagarle. `sinTarifa`: cuántos no suman al monto porque su zona no tiene tarifa. */
+  pendientePagar?: { pedidos: number; monto: number; sinTarifa: number }
 }
 
 export interface ResumenDeliverys {
   datos: CargaDelivery[]
-  sinAsignar: Omit<CargaDelivery, 'repartidorId' | 'nombre' | 'contacto' | 'activo'>
+  sinAsignar: Omit<CargaDelivery, 'repartidorId' | 'nombre' | 'contacto' | 'activo' | 'pendienteRendir' | 'tercerizado' | 'pendientePagar'>
+  /** Hasta cuándo suma `pendientePagar`: se reenvía al pagar todo, para no incluir lo entregado después. */
+  hasta?: string
 }
+
+/**
+ * CU-18 (solo ADMIN): marcar como rendidos (o desmarcar) pedidos entregados, elegidos por id o
+ * todos los pendientes de un delivery. `fecha` (YYYY-MM-DD) es el día de la rendición; sin ella, hoy.
+ */
+export type RendicionBody = ({ ids: string[] } | { repartidorId: string }) & { rendido: boolean; fecha?: string }
+
+/**
+ * CU-28 (solo ADMIN): marcar como pagado (o desmarcar) el envío de pedidos entregados por tercerizados,
+ * elegidos por id o todo lo pendiente de un delivery hasta el `hasta` del resumen que se miró.
+ */
+export type PagoDeliveryBody = { ids: string[]; pagado: boolean; fecha?: string } | { repartidorId: string; hasta: string; pagado: true }
 
 export const pedidoKeys = {
   lists: ['pedidos'] as const,
@@ -83,22 +122,55 @@ export function usePedido(id: string) {
   return useQuery({ queryKey: pedidoKeys.detail(id), queryFn: () => pedidosApi.get(id) })
 }
 
+/**
+ * Crear, editar y cancelar mueven el stock del catálogo general (CU-22): se refresca lo que se
+ * esté mostrando de él. En un 409 de stock también, porque alguien vendió esas unidades.
+ */
+function useRefrescarCatalogo() {
+  const queryClient = useQueryClient()
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: catalogoKeys.lists }),
+      queryClient.invalidateQueries({ queryKey: catalogoKeys.details }),
+    ])
+}
+
+/**
+ * Desde CU-26 el admin puede cambiar un pedido entregado, y eso deshace su rendición o su liquidación:
+ * cualquier cambio de pedido refresca también el reporte de saldos. Es la clave `saldosKeys.all`,
+ * escrita acá para no importar saldos (que ya importa pedidos).
+ */
+const SALDOS = ['saldos'] as const
+
 function useSyncPedido() {
   const queryClient = useQueryClient()
+  const refrescarCatalogo = useRefrescarCatalogo()
   return (pedido: Pedido) => {
     queryClient.setQueryData(pedidoKeys.detail(pedido._id), pedido)
+    if (pedido.productos.some((producto) => producto.catalogoId)) void refrescarCatalogo()
+    void queryClient.invalidateQueries({ queryKey: SALDOS })
     return queryClient.invalidateQueries({ queryKey: pedidoKeys.lists })
   }
 }
 
 export function useCrearPedido() {
   const sync = useSyncPedido()
-  return useMutation({ mutationFn: pedidosApi.create, onSuccess: sync })
+  const refrescarCatalogo = useRefrescarCatalogo()
+  return useMutation({ mutationFn: pedidosApi.create, onSuccess: sync, onError: () => void refrescarCatalogo() })
 }
 
 export function useActualizarPedido(id: string) {
   const sync = useSyncPedido()
-  return useMutation({ mutationFn: (payload: UpdatePedidoPayload) => pedidosApi.update(id, payload), onSuccess: sync })
+  const refrescarCatalogo = useRefrescarCatalogo()
+  return useMutation({
+    mutationFn: (payload: UpdatePedidoPayload) => pedidosApi.update(id, payload),
+    // Al editar se puede haber quitado la última línea del catálogo: se refresca siempre que se tocaron productos.
+    onSuccess: (pedido, payload) => {
+      if (payload.productos) void refrescarCatalogo()
+      return sync(pedido)
+    },
+    onError: () => void refrescarCatalogo(),
+  })
 }
 
 /** CU-12: el 409 significa que el pedido cambió (entregado, cancelado o reasignado en paralelo). */
@@ -112,6 +184,43 @@ export function useAsignarPedido() {
       void queryClient.invalidateQueries({ queryKey: pedidoKeys.lists })
       void queryClient.invalidateQueries({ queryKey: pedidoKeys.detail(id) })
     },
+  })
+}
+
+/**
+ * CU-26: el admin pasa el pedido a otro estado. Mueve stock (cancelar lo devuelve, reactivar lo
+ * vuelve a tomar), así que en un error también se refresca el catálogo: un 409 puede ser falta de stock.
+ */
+export function useCambiarEstado() {
+  const sync = useSyncPedido()
+  const refrescarCatalogo = useRefrescarCatalogo()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: CambioEstadoBody }) => pedidosApi.cambiarEstado(id, body),
+    onSuccess: sync,
+    onError: (_error, { id }) => {
+      void refrescarCatalogo()
+      void queryClient.invalidateQueries({ queryKey: pedidoKeys.lists })
+      void queryClient.invalidateQueries({ queryKey: pedidoKeys.detail(id) })
+    },
+  })
+}
+
+/** CU-18. Cambia muchos pedidos a la vez: refresca listados, resumen de deliverys y detalles abiertos. */
+export function useRendicion() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: pedidosApi.rendicion,
+    onSettled: () => Promise.all([queryClient.invalidateQueries({ queryKey: pedidoKeys.lists }), queryClient.invalidateQueries({ queryKey: ['pedido'] })]),
+  })
+}
+
+/** CU-28. Como la rendición, cambia muchos pedidos a la vez. */
+export function usePagoDelivery() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: pedidosApi.pagoDelivery,
+    onSettled: () => Promise.all([queryClient.invalidateQueries({ queryKey: pedidoKeys.lists }), queryClient.invalidateQueries({ queryKey: ['pedido'] })]),
   })
 }
 

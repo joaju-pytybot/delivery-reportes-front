@@ -1,6 +1,8 @@
 import { z } from 'zod'
+import { VARIANTE_UNICA } from '@/features/catalogo/types'
 import { toISODate } from '@/lib/format'
-import type { CreatePedidoPayload, Pedido, Producto, Ubicacion, UpdatePedidoPayload } from './types'
+import { cobroToPayload, errorTransferencia, metodoCobro, transferido, type MetodoCobro } from './cobro'
+import type { CreatePedidoPayload, Pedido, Producto, ProductoPayload, Ubicacion, UpdatePedidoPayload } from './types'
 import { normalizarEntrega, UBICACION_RETIRO } from './ubicacion'
 
 const requerido = (max: number, campo = 'Este campo') =>
@@ -39,7 +41,7 @@ const costoOpcional = z
  * y vendedorNombre no se envía: el backend usa el nombre del vendedor del pedido.
  * `vendedorId` y `repartidorId` solo los usa el admin al crear ('' = no elegido).
  */
-export const pedidoFormSchema = z.object({
+const pedidoBase = z.object({
   zonaId: z.string().min(1, 'Elegí una zona'),
   fechaPedido: z.iso.date('Fecha inválida'),
   nombreCliente: requerido(150, 'El nombre del cliente'),
@@ -47,30 +49,71 @@ export const pedidoFormSchema = z.object({
   ubicacionEntrega: entregaSchema,
   productos: z
     .array(
-      z.object({
-        nombre: requerido(150, 'El producto'),
-        cantidad: entero(1, 10_000, 'una cantidad'),
-        precioUnitario: entero(0, 1_000_000_000, 'un precio'),
-        /** Producto del catálogo del vendedor ('' = escrito a mano). */
-        productoId: z.string(),
-        costoUnitario: costoOpcional,
-      }),
+      z
+        .object({
+          /** Solo para mostrar: lo pone el servidor ("Remera - Rojo / M"). */
+          nombre: z.string(),
+          cantidad: entero(1, 10_000, 'una cantidad'),
+          precioUnitario: entero(0, 1_000_000_000, 'un precio'),
+          costoUnitario: costoOpcional,
+          /** Producto y variante del catálogo (CU-22), siempre juntos ('' = línea escrita a mano de un pedido viejo). */
+          catalogoId: z.string(),
+          varianteId: z.string(),
+          /** Solo para avisar en el front cuántas quedan al elegirla (NaN = no se sabe, p. ej. al editar). */
+          stockDisponible: z.custom<number>((value) => typeof value === 'number'),
+        })
+        .superRefine((item, ctx) => {
+          if (Number.isFinite(item.stockDisponible) && item.cantidad > item.stockDisponible)
+            ctx.addIssue({ code: 'custom', path: ['cantidad'], message: item.stockDisponible === 0 ? 'No hay stock' : `Quedan ${item.stockDisponible}` })
+        }),
     )
-    .min(1, 'Agregá al menos un producto')
+    .min(1, 'Agregá al menos un producto del catálogo')
     .max(100, 'Máximo 100 productos'),
   observaciones: z.string().trim().max(2000, 'Máximo 2000 caracteres'),
-  pagoDirectoVendedor: z.boolean(),
+  /** Cómo paga el cliente (CU-11); en un pago mixto, cuánto le transfiere al vendedor (NaN = vacío). */
+  metodoCobro: z.enum(['CONTRAENTREGA', 'TRANSFERENCIA_VENDEDOR', 'MIXTO']),
+  montoTransferencia: z.custom<number>((value) => typeof value === 'number', 'Monto inválido'),
   vendedorId: z.string(),
   repartidorId: z.string(),
 })
 
-export type PedidoFormValues = z.infer<typeof pedidoFormSchema>
+/**
+ * Schema del formulario. La transferencia de un pago mixto se limita a lo que paga el cliente, que
+ * depende de la tarifa de la zona: `costoDelivery` la busca (undefined = zona sin elegir, sin tope).
+ */
+export function crearPedidoSchema(costoDelivery: (zonaId: string) => number | undefined = () => undefined, envioAparte = true) {
+  return pedidoBase.superRefine((values, ctx) => {
+    if (values.metodoCobro !== 'MIXTO') return
+    const costo = costoDelivery(values.zonaId)
+    const total = costo === undefined ? Number.POSITIVE_INFINITY : calcularMontos(values.productos, costo, 'CONTRAENTREGA', Number.NaN, envioAparte).montoTotal
+    const error = errorTransferencia(values.montoTransferencia, total)
+    if (error) ctx.addIssue({ code: 'custom', path: ['montoTransferencia'], message: error })
+  })
+}
+
+export type PedidoFormValues = z.infer<typeof pedidoBase>
 type EntregaForm = PedidoFormValues['ubicacionEntrega']
 
-export const CAMPOS_PEDIDO = Object.keys(pedidoFormSchema.shape)
+export const CAMPOS_PEDIDO = Object.keys(pedidoBase.shape)
 
-export function productoVacio(): PedidoFormValues['productos'][number] {
-  return { nombre: '', cantidad: 1, precioUnitario: Number.NaN, productoId: '', costoUnitario: Number.NaN }
+/**
+ * Línea del catálogo general (CU-22): el precio arranca en el sugerido (es libre) y el costo es el
+ * precio a vendedores, solo para la vista previa (el servidor pone el suyo).
+ */
+export function lineaCatalogo(
+  producto: { _id: string; nombre: string; precioProveedor: number; precioSugerido: number | null },
+  variante: { _id: string; nombre: string; stock: number },
+  cantidad = 1,
+): PedidoFormValues['productos'][number] {
+  return {
+    nombre: variante.nombre === VARIANTE_UNICA ? producto.nombre : `${producto.nombre} - ${variante.nombre}`,
+    cantidad,
+    precioUnitario: producto.precioSugerido ?? Number.NaN,
+    costoUnitario: producto.precioProveedor,
+    catalogoId: producto._id,
+    varianteId: variante._id,
+    stockDisponible: variante.stock,
+  }
 }
 
 export function pedidoFormDefaults(): PedidoFormValues {
@@ -80,9 +123,10 @@ export function pedidoFormDefaults(): PedidoFormValues {
     nombreCliente: '',
     contactoCliente: '',
     ubicacionEntrega: { direccion: '' },
-    productos: [productoVacio()],
+    productos: [],
     observaciones: '',
-    pagoDirectoVendedor: false,
+    metodoCobro: 'CONTRAENTREGA',
+    montoTransferencia: Number.NaN,
     vendedorId: '',
     repartidorId: '',
   }
@@ -95,15 +139,19 @@ export function pedidoToForm(pedido: Pedido): PedidoFormValues {
     nombreCliente: pedido.nombreCliente,
     contactoCliente: pedido.contactoCliente,
     ubicacionEntrega: { direccion: pedido.ubicacionEntrega.direccion },
-    productos: pedido.productos.map(({ nombre, cantidad, precioUnitario, productoId, costoUnitario }) => ({
+    // Las líneas del catálogo conservan catalogoId y varianteId: sin ellos el servidor las rechaza.
+    productos: pedido.productos.map(({ nombre, cantidad, precioUnitario, costoUnitario, catalogoId, varianteId }) => ({
       nombre,
       cantidad,
       precioUnitario,
-      productoId: productoId ?? '',
       costoUnitario: costoUnitario ?? Number.NaN,
+      catalogoId: catalogoId ?? '',
+      varianteId: varianteId ?? '',
+      stockDisponible: Number.NaN,
     })),
     observaciones: pedido.observaciones ?? '',
-    pagoDirectoVendedor: pedido.pagoDirectoVendedor ?? false,
+    metodoCobro: metodoCobro(pedido),
+    montoTransferencia: metodoCobro(pedido) === 'MIXTO' ? (pedido.montoTransferencia ?? Number.NaN) : Number.NaN,
     // El dueño y la asignación no se editan desde el formulario.
     vendedorId: '',
     repartidorId: '',
@@ -118,14 +166,18 @@ export function entregaToPayload({ direccion }: EntregaForm): Ubicacion {
   return normalizada.coordenadas ? { direccion: normalizada.direccion, coordenadas: normalizada.coordenadas } : { direccion: normalizada.direccion }
 }
 
-function productosToPayload(productos: PedidoFormValues['productos']): Producto[] {
-  return productos.map(({ nombre, cantidad, precioUnitario, productoId, costoUnitario }) => ({
-    nombre: nombre.trim(),
-    cantidad,
-    precioUnitario,
-    ...(productoId ? { productoId } : {}),
-    ...(Number.isFinite(costoUnitario) ? { costoUnitario } : {}),
-  }))
+function productosToPayload(productos: PedidoFormValues['productos']): ProductoPayload[] {
+  return productos.map(({ nombre, cantidad, precioUnitario, costoUnitario, catalogoId, varianteId }) =>
+    // Del catálogo: sin nombre ni costo, los pone el servidor. Con nombre solo va lo que un pedido viejo ya tenía.
+    catalogoId && varianteId
+      ? { catalogoId, varianteId, cantidad, precioUnitario }
+      : {
+          nombre,
+          cantidad,
+          precioUnitario,
+          ...(Number.isFinite(costoUnitario) ? { costoUnitario } : {}),
+        },
+  )
 }
 
 /**
@@ -143,7 +195,7 @@ export function toCreatePayload(values: PedidoFormValues): CreatePedidoPayload {
     ubicacionEntrega: entregaToPayload(values.ubicacionEntrega),
     productos: productosToPayload(values.productos),
     ...(observaciones ? { observaciones } : {}),
-    ...(values.pagoDirectoVendedor ? { pagoDirectoVendedor: true } : {}),
+    ...(values.metodoCobro !== 'CONTRAENTREGA' ? cobroToPayload(values.metodoCobro, values.montoTransferencia) : {}),
     ...(values.vendedorId ? { vendedorId: values.vendedorId } : {}),
     ...(values.repartidorId ? { repartidorId: values.repartidorId } : {}),
   }
@@ -159,9 +211,14 @@ export function toUpdatePayload(values: PedidoFormValues, original: PedidoFormVa
   if (changed('nombreCliente')) payload.nombreCliente = values.nombreCliente.trim()
   if (changed('contactoCliente')) payload.contactoCliente = values.contactoCliente.trim()
   if (changed('ubicacionEntrega')) payload.ubicacionEntrega = entregaToPayload(values.ubicacionEntrega)
-  if (changed('productos')) payload.productos = productosToPayload(values.productos)
+  // El stock disponible es solo informativo: no cuenta como cambio.
+  const sinStock = (productos: PedidoFormValues['productos']) => JSON.stringify(productos, (key, value) => (key === 'stockDisponible' ? undefined : value))
+  if (sinStock(values.productos) !== sinStock(original.productos))
+    payload.productos = productosToPayload(values.productos)
   if (values.observaciones.trim() !== original.observaciones.trim()) payload.observaciones = values.observaciones.trim()
-  if (values.pagoDirectoVendedor !== original.pagoDirectoVendedor) payload.pagoDirectoVendedor = values.pagoDirectoVendedor
+  const cobroCambio =
+    values.metodoCobro !== original.metodoCobro || (values.metodoCobro === 'MIXTO' && values.montoTransferencia !== original.montoTransferencia)
+  if (cobroCambio) Object.assign(payload, cobroToPayload(values.metodoCobro, values.montoTransferencia))
   return payload
 }
 
@@ -169,24 +226,44 @@ const numero = (value: unknown) => (Number.isFinite(value) ? Number(value) : 0)
 
 /**
  * Importes que mostrará el servidor; en el front son solo una vista previa (espejo de
- * calculateAmounts/calculateCost del backend). El delivery lo paga el cliente, así que se
- * le rinde al vendedor toda la venta. Con pago directo al vendedor el delivery no cobra
- * nada y el vendedor le debe el servicio: a rendir = −delivery.
+ * calculateAmounts/calculateCost del backend). El envío se suma a la venta, salvo en los pedidos
+ * cargados cuando el precio lo incluía (`envioAparte` false). Lo que el cliente le transfiere al vendedor no lo cobra el delivery: cobra el resto, y al vendedor se le rinde lo
+ * cobrado − delivery. Si le transfirió todo, el delivery no cobra y a rendir = −delivery.
  */
-export function calcularMontos(productos: Array<Partial<Producto>>, costoDelivery: number, pagoDirectoVendedor = false) {
+export function calcularMontos(
+  productos: Array<Partial<Producto>>,
+  costoDelivery: number,
+  metodo: MetodoCobro = 'CONTRAENTREGA',
+  transferencia = Number.NaN,
+  envioAparte = true,
+) {
   const totalVenta = productos.reduce((total, item) => total + numero(item.cantidad) * numero(item.precioUnitario), 0)
+  const total = totalVenta + (envioAparte ? costoDelivery : 0)
   const conCosto = productos.filter((item) => Number.isFinite(item.costoUnitario))
   const totalCosto = conCosto.length ? conCosto.reduce((total, item) => total + numero(item.cantidad) * numero(item.costoUnitario), 0) : null
+  // Mientras se escribe, el monto del pago mixto se acota al total para no mostrar importes imposibles.
+  const montoTransferencia =
+    metodo === 'TRANSFERENCIA_VENDEDOR' ? total : metodo === 'MIXTO' ? Math.min(Math.max(numero(transferencia), 0), total) : 0
+  const montoTotal = total - montoTransferencia
   return {
     totalVenta,
     costoDelivery,
-    montoTotal: pagoDirectoVendedor ? 0 : totalVenta + costoDelivery,
-    montoARendir: pagoDirectoVendedor ? -costoDelivery : totalVenta,
+    montoTransferencia,
+    montoTotal,
+    montoARendir: montoTotal - costoDelivery,
+    pagoDirectoVendedor: metodo === 'TRANSFERENCIA_VENDEDOR',
     totalCosto,
   }
 }
 
-/** Ganancia del vendedor (venta − costo), solo si hay costos cargados. */
-export function ganancia(totalVenta: number, totalCosto: number | null | undefined) {
-  return totalCosto === null || totalCosto === undefined ? null : totalVenta - totalCosto
+/**
+ * Ganancia del vendedor, solo si hay costos cargados: lo que le queda (lo que el cliente le
+ * transfirió + a rendir) menos el costo de compra. Espejo de sellerProfit del backend.
+ */
+export function ganancia(
+  montos: { totalVenta: number; montoARendir: number; pagoDirectoVendedor?: boolean; montoTransferencia?: number },
+  totalCosto: number | null | undefined,
+) {
+  if (totalCosto === null || totalCosto === undefined) return null
+  return transferido(montos) + montos.montoARendir - totalCosto
 }

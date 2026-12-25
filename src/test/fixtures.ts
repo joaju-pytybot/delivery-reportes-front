@@ -1,3 +1,4 @@
+import type { Movimiento, ProductoGeneral, Rentabilidad } from '@/features/catalogo/types'
 import type { Pedido } from '@/features/pedidos/types'
 import type { Rol, Usuario } from '@/features/usuarios/types'
 import type { Zona } from '@/features/zonas/api'
@@ -68,7 +69,7 @@ export function makePedido(overrides: Partial<Pedido> = {}): Pedido {
     costoDelivery: 40000,
     totalVenta: 310000,
     montoTotal: 350000,
-    montoARendir: 270000,
+    montoARendir: 310000,
     totalCosto: null,
     pagoDirectoVendedor: false,
     estado: 'INICIADO',
@@ -84,4 +85,57 @@ export function makePedido(overrides: Partial<Pedido> = {}): Pedido {
 
 export function paginated<T>(datos: T[]) {
   return { datos, total: datos.length, pagina: 1, limite: 20 }
+}
+
+export function makeProductoGeneral(overrides: Partial<ProductoGeneral> = {}): ProductoGeneral {
+  return {
+    _id: '6767d000c2b4e8a1d4f00001',
+    proveedorId: null,
+    nombre: 'Remera',
+    descripcion: 'Algodón',
+    precioCompra: 25000,
+    precioProveedor: 40000,
+    precioSugerido: 90000,
+    variantes: [
+      { _id: '6767d000c2b4e8a1d4f00002', nombre: 'Rojo / M', stock: 5, activo: true },
+      { _id: '6767d000c2b4e8a1d4f00003', nombre: 'Rojo / L', stock: 0, activo: true },
+    ],
+    fotos: [],
+    activo: true,
+    stockTotal: 5,
+    createdAt: '2026-12-20T14:00:00.000Z',
+    updatedAt: '2026-12-20T14:00:00.000Z',
+    ...overrides,
+  }
+}
+
+/** Compró 10 a 25.000 y vendió 4 a 40.000: falta recuperar 90.000. */
+export function makeRentabilidad(overrides: Partial<Rentabilidad> = {}): Rentabilidad {
+  return {
+    inversion: 250000,
+    unidadesCompradas: 10,
+    unidadesPerdidas: 0,
+    entregado: { unidades: 4, ingresos: 160000, ganancia: 60000, unidadesSinCosto: 0 },
+    enCurso: { unidades: 0, ingresos: 0 },
+    resultado: -90000,
+    conCompras: true,
+    inicialPendiente: false,
+    ...overrides,
+  }
+}
+
+export function makeMovimiento(overrides: Partial<Movimiento> = {}): Movimiento {
+  return {
+    _id: '6767d000c2b4e8a1d4f00050',
+    tipo: 'COMPRA',
+    unidades: 10,
+    costoUnitario: 25000,
+    inversion: 250000,
+    varianteId: '6767d000c2b4e8a1d4f00002',
+    varianteNombre: 'Rojo / M',
+    fecha: '2026-12-20T14:00:00.000Z',
+    nota: '',
+    porNombre: 'Admin',
+    ...overrides,
+  }
 }

@@ -3,11 +3,14 @@ import { CardSection, DataList } from '@/components/ui/Card'
 import { Icon } from '@/components/ui/Icon'
 import { formatFecha, formatFechaHora, formatGs } from '@/lib/format'
 import { telefonoParaLlamar, whatsappUrl } from '@/lib/telefono'
-import { metodoCobro, metodosCobro } from '../cobro'
+import { cobraEnvioAparte, etiquetaDelivery, metodoCobro, metodosCobro, transferido } from '../cobro'
 import { ganancia } from '../form'
-import type { Pedido, Ubicacion } from '../types'
+import { esEnvioTercerizado, gananciaEnvio } from '../tercerizado'
+import { fechaAsignacion, type Pedido, type Ubicacion } from '../types'
 import { enlaceMapa, textoUbicacion } from '../ubicacion'
 import { EstadoBadge } from './EstadoBadge'
+import { HistorialCambios } from './HistorialCambios'
+import { MotivoCancelacion } from './MotivoCancelacion'
 
 /** Abre la ubicación: el link de Maps tal cual, o una búsqueda por coordenadas/dirección. */
 export function UbicacionLink({ ubicacion }: { ubicacion: Ubicacion }) {
@@ -49,7 +52,19 @@ export function TelLink({ contacto }: { contacto: string }) {
 }
 
 /** Cuerpo completo del pedido; `acciones` y `extra` los decide cada vista según el rol. */
-export function PedidoDetalle({ pedido, acciones, extra }: { pedido: Pedido; acciones?: ReactNode; extra?: ReactNode }) {
+export function PedidoDetalle({
+  pedido,
+  acciones,
+  extra,
+  esAdmin = false,
+}: {
+  pedido: Pedido
+  acciones?: ReactNode
+  extra?: ReactNode
+  /** Solo el admin ve lo que le costó a la empresa y cuánto ganó (CU-22). */
+  esAdmin?: boolean
+}) {
+  const asignadoAt = fechaAsignacion(pedido)
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
       <div className="space-y-5">
@@ -97,11 +112,19 @@ export function PedidoDetalle({ pedido, acciones, extra }: { pedido: Pedido; acc
                     {' '}
                     · {producto.cantidad} × {formatGs(producto.precioUnitario)}
                   </span>
+                  {producto.catalogoId && (
+                    <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-celeste-50 px-2 py-0.5 align-middle text-xs font-semibold text-azul">
+                      <Icon name="store" className="size-3.5" /> Catálogo
+                    </span>
+                  )}
                 </span>
                 <span className="text-right">
                   <span className="tabular block font-semibold whitespace-nowrap">{formatGs(producto.cantidad * producto.precioUnitario)}</span>
                   {producto.costoUnitario !== undefined && (
                     <span className="tabular block text-xs whitespace-nowrap text-gris">Costo {formatGs(producto.cantidad * producto.costoUnitario)}</span>
+                  )}
+                  {esAdmin && producto.costoCompraUnitario !== undefined && (
+                    <span className="tabular block text-xs whitespace-nowrap text-gris">Compra {formatGs(producto.cantidad * producto.costoCompraUnitario)}</span>
                   )}
                 </span>
               </li>
@@ -115,8 +138,11 @@ export function PedidoDetalle({ pedido, acciones, extra }: { pedido: Pedido; acc
       <div className="space-y-5 lg:sticky lg:top-24">
         <CardSection title="Importes">
           <dl className="tabular space-y-2.5 text-sm">
-            <Fila label="Venta de productos" valor={formatGs(pedido.totalVenta)} />
-            <Fila label="Delivery" valor={formatGs(pedido.costoDelivery)} />
+            <Fila label="Total de la venta" valor={formatGs(pedido.totalVenta)} />
+            <Fila label={etiquetaDelivery(cobraEnvioAparte(pedido))} valor={formatGs(pedido.costoDelivery)} />
+            {!pedido.pagoDirectoVendedor && (pedido.montoTransferencia ?? 0) > 0 && (
+              <Fila label="Transferido al vendedor" valor={formatGs(pedido.montoTransferencia ?? 0)} />
+            )}
             <div className="flex justify-between gap-3 border-t border-linea pt-2.5">
               <dt className="font-semibold">El delivery cobra</dt>
               <dd className="font-extrabold text-azul-900">{formatGs(pedido.montoTotal)}</dd>
@@ -133,10 +159,12 @@ export function PedidoDetalle({ pedido, acciones, extra }: { pedido: Pedido; acc
                 <Fila label="Costo de los productos" valor={formatGs(pedido.totalCosto)} />
                 <div className="flex justify-between gap-3">
                   <dt className="font-semibold text-exito">Ganancia</dt>
-                  <dd className="font-extrabold text-exito">{formatGs(ganancia(pedido.totalVenta, pedido.totalCosto) ?? 0)}</dd>
+                  <dd className="font-extrabold text-exito">{formatGs(ganancia(pedido, pedido.totalCosto) ?? 0)}</dd>
                 </div>
               </>
             )}
+            {esAdmin && <GananciaEmpresa valor={pedido.gananciaEmpresa} />}
+            {esAdmin && esEnvioTercerizado(pedido) && <EnvioTercerizado pedido={pedido} />}
           </dl>
         </CardSection>
 
@@ -146,16 +174,33 @@ export function PedidoDetalle({ pedido, acciones, extra }: { pedido: Pedido; acc
           <ol className="space-y-3 text-sm">
             <Hito label="Fecha del pedido" valor={formatFecha(pedido.fechaPedido)} hecho />
             <Hito label="Creado" valor={formatFechaHora(pedido.createdAt)} hecho />
+            {/* Con delivery pero sin fecha conocida (pedidos viejos, vista del delivery) no se muestra. */}
+            {(asignadoAt || (!pedido.repartidorId && pedido.estado !== 'CANCELADO')) && (
+              <Hito label="Asignado" valor={formatFechaHora(asignadoAt)} hecho={Boolean(asignadoAt)} />
+            )}
             {pedido.estado === 'CANCELADO' ? (
-              <Hito label="Cancelado" valor={formatFechaHora(pedido.canceladoAt)} hecho cancelado />
+              <>
+                <Hito label="Cancelado" valor={formatFechaHora(pedido.canceladoAt)} hecho cancelado />
+                <li>
+                  <MotivoCancelacion pedido={pedido} />
+                </li>
+              </>
             ) : (
               <>
                 <Hito label="Tomado" valor={formatFechaHora(pedido.tomadoAt)} hecho={Boolean(pedido.tomadoAt)} />
                 <Hito label="Entregado" valor={formatFechaHora(pedido.entregadoAt)} hecho={Boolean(pedido.entregadoAt)} />
+                {pedido.estado === 'ENTREGADO' && pedido.repartidorId && (
+                  <Hito label="Rendido por el delivery" valor={pedido.rendidoAt ? formatFecha(pedido.rendidoAt) : 'Pendiente'} hecho={Boolean(pedido.rendidoAt)} />
+                )}
+                {esAdmin && esEnvioTercerizado(pedido) && (
+                  <Hito label="Envío pagado al delivery" valor={formatFecha(pedido.pagoDeliveryAt)} hecho={Boolean(pedido.pagoDeliveryAt)} />
+                )}
               </>
             )}
           </ol>
         </CardSection>
+
+        {esAdmin && pedido.historialCambios?.length ? <HistorialCambios cambios={pedido.historialCambios} /> : null}
       </div>
     </div>
   )
@@ -173,14 +218,17 @@ export function NoCobrar({ className = '' }: { className?: string }) {
 
 /** Cómo se cobró un pedido entregado, según lo que indicó el delivery al entregarlo (CU-08). */
 export function CobroEntregado({ pedido }: { pedido: Pedido }) {
-  const metodo = metodosCobro[metodoCobro(pedido)]
+  const clave = metodoCobro(pedido)
+  const metodo = metodosCobro[clave]
+  const detalle =
+    clave === 'MIXTO' ? `${formatGs(transferido(pedido))} por transferencia al vendedor y ${formatGs(pedido.montoTotal)} en efectivo.` : metodo.detalle
   return (
     <div className="rounded-lg bg-celeste-50 px-3 py-2">
       <div className="flex justify-between gap-3">
         <dt className="font-semibold text-azul-900">Cobro</dt>
         <dd className="text-right">
           <span className="block font-extrabold text-azul-900">{metodo.label}</span>
-          <span className="block text-xs text-gris">{metodo.detalle}</span>
+          <span className="block text-xs text-gris">{detalle}</span>
         </dd>
       </div>
     </div>
@@ -191,7 +239,7 @@ function Fila({ label, valor }: { label: string; valor: string }) {
   return (
     <div className="flex justify-between gap-3">
       <dt className="text-gris">{label}</dt>
-      <dd className="font-semibold">{valor}</dd>
+      <dd className="font-semibold whitespace-nowrap">{valor}</dd>
     </div>
   )
 }
@@ -208,5 +256,36 @@ function Hito({ label, valor, hecho, cancelado }: { label: string; valor: string
       <span className="flex-1 font-medium">{label}</span>
       <span className="tabular text-gris">{hecho ? valor : 'Pendiente'}</span>
     </li>
+  )
+}
+
+/**
+ * Solo ADMIN: lo que gana la empresa con las líneas del catálogo general, fijado al vender. "—" si
+ * ninguna tiene precio de compra (pedidos viejos o sin catálogo); puede ser negativa.
+ */
+function GananciaEmpresa({ valor }: { valor: number | null | undefined }) {
+  const conValor = typeof valor === 'number'
+  return (
+    <div className="flex justify-between gap-3 border-t border-dashed border-linea pt-2.5">
+      <dt className="text-gris">Ganancia empresa</dt>
+      <dd className={conValor ? `font-semibold ${valor < 0 ? 'text-peligro' : 'text-azul-900'}` : 'text-gris'}>{conValor ? formatGs(valor) : '—'}</dd>
+    </div>
+  )
+}
+
+/** Solo ADMIN (CU-28): lo que se le paga al delivery tercerizado y lo que queda del envío. */
+function EnvioTercerizado({ pedido }: { pedido: Pedido }) {
+  const queda = gananciaEnvio(pedido)
+  if (queda === null) {
+    return <p className="border-t border-dashed border-linea pt-2.5 text-xs text-cafe">Lo entregó un tercerizado, pero {pedido.zonaNombre} no tiene su tarifa. Cargala en Zonas.</p>
+  }
+  return (
+    <div className="space-y-2.5 border-t border-dashed border-linea pt-2.5">
+      <Fila label="Pago al tercerizado" valor={formatGs(pedido.pagoDelivery ?? 0)} />
+      <div className="flex justify-between gap-3">
+        <dt className="text-gris">Ganancia del envío</dt>
+        <dd className={`font-semibold ${queda < 0 ? 'text-peligro' : 'text-azul-900'}`}>{formatGs(queda)}</dd>
+      </div>
+    </div>
   )
 }

@@ -7,6 +7,8 @@ export interface Zona {
   nombre: string
   descripcion: string
   costoDelivery: number
+  /** Solo ADMIN (CU-28): lo que se le paga por envío a un delivery tercerizado; null si no se cargó. */
+  costoTercerizado?: number | null
   requiereTransportadora: boolean
   /** Delivery al que se asignan solos los pedidos nuevos de la zona (CU-13). */
   repartidorDefaultId?: string | null
@@ -21,6 +23,7 @@ export interface ZonaInput {
   nombre: string
   descripcion?: string
   costoDelivery: number
+  costoTercerizado?: number | null
   requiereTransportadora?: boolean
   repartidorDefaultId?: string | null
   activa?: boolean
@@ -43,8 +46,8 @@ export const zonaKeys = {
   list: (filtros: ZonaFiltros) => ['zonas', filtros] as const,
 }
 
-export function useZonas(filtros: ZonaFiltros) {
-  return useQuery({ queryKey: zonaKeys.list(filtros), queryFn: () => zonasApi.list(filtros), placeholderData: keepPreviousData })
+export function useZonas(filtros: ZonaFiltros, enabled = true) {
+  return useQuery({ queryKey: zonaKeys.list(filtros), queryFn: () => zonasApi.list(filtros), placeholderData: keepPreviousData, enabled })
 }
 
 /** Zonas activas para el desplegable del pedido (la API permite hasta 100 por página). */
@@ -62,6 +65,11 @@ export function useGuardarZona() {
   return useMutation({
     mutationFn: ({ id, input }: { id?: string; input: Partial<ZonaInput> }) =>
       id ? zonasApi.update(id, input) : zonasApi.create(input as ZonaInput),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: zonaKeys.all }),
+    // Cargar la tarifa de tercerizados completa los pedidos entregados que habían quedado sin ella (CU-28).
+    onSuccess: (_zona, { input }) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: zonaKeys.all }),
+        ...(typeof input.costoTercerizado === 'number' ? [['pedidos'], ['pedido']].map((queryKey) => queryClient.invalidateQueries({ queryKey })) : []),
+      ]),
   })
 }

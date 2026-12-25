@@ -7,6 +7,8 @@ export const rolLabels: Record<Rol, string> = {
   REPARTIDOR: 'Delivery',
 }
 
+export type EstadoCuenta = 'PENDIENTE' | 'ACEPTADA' | 'RECHAZADA'
+
 export interface Usuario {
   _id: string
   nombre: string
@@ -14,6 +16,10 @@ export interface Usuario {
   rol: Rol
   contacto: string
   activo: boolean
+  /** Si un admin la dejó entrar. Sin aceptar, `activo` siempre es false. No viene en APIs anteriores (= aceptada). */
+  estadoCuenta?: EstadoCuenta
+  /** Solo deliverys (CU-28): cobra por envío la tarifa de la zona en vez de un salario. No viene en APIs anteriores. */
+  tercerizado?: boolean
   createdAt: string
   updatedAt: string
 }

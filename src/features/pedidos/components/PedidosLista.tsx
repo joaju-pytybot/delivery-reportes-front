@@ -4,9 +4,12 @@ import { cn } from '@/components/ui/cn'
 import { Icon } from '@/components/ui/Icon'
 import { formatFecha, formatGs } from '@/lib/format'
 import { codigoPedido } from '../numero'
+import { puedeRendirse } from '../rendicion'
+import { esEnvioTercerizado, puedePagarse } from '../tercerizado'
 import { VerBoletaButton } from './Boleta'
 import type { Pedido } from '../types'
 import { EstadoBadge } from './EstadoBadge'
+import { MotivoCancelacion } from './MotivoCancelacion'
 
 interface Props {
   pedidos: Pedido[]
@@ -17,14 +20,39 @@ interface Props {
   nombreRepartidor?: (id: string) => string | undefined
   /** Botón "Asignar / Cambiar delivery" (solo ADMIN, CU-12). */
   onAsignar?: (pedido: Pedido) => void
+  /** Selección múltiple para imprimir y marcar la rendición de los entregados (solo ADMIN, CU-18). */
+  seleccion?: Seleccion
+}
+
+export interface Seleccion {
+  ids: ReadonlySet<string>
+  onToggle: (pedido: Pedido) => void
+  onToggleTodos: (pedidos: Pedido[], marcar: boolean) => void
 }
 
 const puedeAsignarse = (pedido: Pedido) => pedido.estado === 'INICIADO' || pedido.estado === 'TOMADO'
 
+function EstadoRendicion({ pedido }: { pedido: Pedido }) {
+  if (!puedeRendirse(pedido)) return null
+  return pedido.rendidoAt ? (
+    <span className="text-xs font-semibold whitespace-nowrap text-exito">Rendido {formatFecha(pedido.rendidoAt)}</span>
+  ) : (
+    <span className="text-xs font-semibold whitespace-nowrap text-naranja-700">Sin rendir</span>
+  )
+}
+
+/** CU-28: si ya se le pagó el envío al delivery tercerizado. */
+function EstadoPagoEnvio({ pedido }: { pedido: Pedido }) {
+  if (!esEnvioTercerizado(pedido)) return null
+  if (pedido.pagoDeliveryAt) return <span className="text-xs font-semibold whitespace-nowrap text-exito">Envío pagado {formatFecha(pedido.pagoDeliveryAt)}</span>
+  return <span className="text-xs font-semibold whitespace-nowrap text-cafe">{puedePagarse(pedido) ? 'Envío sin pagar' : 'Envío sin tarifa'}</span>
+}
+
 /** Cards en mobile, tabla desde md. */
-export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreRepartidor, onAsignar }: Props) {
+export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreRepartidor, onAsignar, seleccion }: Props) {
   // La vista admin tiene muchas columnas: venta y delivery se ven recién en pantallas anchas (están en el detalle).
   const compacta = Boolean(mostrarVendedor && nombreRepartidor)
+  const todos = pedidos.length > 0 && pedidos.every((pedido) => seleccion?.ids.has(pedido._id))
   return (
     <>
       <ul className="space-y-3 md:hidden">
@@ -50,13 +78,28 @@ export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreReparti
                   <Monto label="Delivery" valor={pedido.costoDelivery} />
                   <Monto label="A rendir" valor={pedido.montoARendir} destacado />
                 </div>
+                <MotivoCancelacion pedido={pedido} compacto />
                 {nombreRepartidor && pedido.repartidorId && (
-                  <p className="flex items-center gap-1.5 text-xs text-gris">
-                    <Icon name="truck" className="size-3.5" /> {nombreRepartidor(pedido.repartidorId) ?? 'Delivery'}
+                  <p className="flex items-center justify-between gap-1.5 text-xs text-gris">
+                    <span className="flex items-center gap-1.5">
+                      <Icon name="truck" className="size-3.5" /> {nombreRepartidor(pedido.repartidorId) ?? 'Delivery'}
+                    </span>
+                    {seleccion && (
+                      <span className="flex flex-col items-end">
+                        <EstadoRendicion pedido={pedido} />
+                        <EstadoPagoEnvio pedido={pedido} />
+                      </span>
+                    )}
                   </p>
                 )}
               </Card>
             </Link>
+            {seleccion && (
+              <label className="mt-1.5 flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-semibold text-tinta hover:bg-crema/60">
+                <input type="checkbox" className="size-5 rounded accent-azul" checked={seleccion.ids.has(pedido._id)} onChange={() => seleccion.onToggle(pedido)} />
+                Seleccionar<span className="sr-only"> el pedido {codigoPedido(pedido)}</span>
+              </label>
+            )}
             {pedido.boleta && (
               <div className="mt-1 flex justify-center">
                 <VerBoletaButton pedido={pedido} variant="link" />
@@ -80,6 +123,17 @@ export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreReparti
         <table className="w-full text-left text-sm">
           <thead className="bg-celeste-50 text-xs font-semibold tracking-wide text-azul-900 uppercase">
             <tr>
+              {seleccion && (
+                <th scope="col" className="w-10 py-3 pl-4">
+                  <input
+                    type="checkbox"
+                    className="size-4.5 rounded accent-azul"
+                    aria-label="Seleccionar todos los pedidos de la página"
+                    checked={todos}
+                    onChange={() => seleccion.onToggleTodos(pedidos, !todos)}
+                  />
+                </th>
+              )}
               <th scope="col" className="px-4 py-3">N.º</th>
               <th scope="col" className="px-4 py-3">Fecha</th>
               <th scope="col" className="px-4 py-3">Cliente</th>
@@ -99,13 +153,25 @@ export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreReparti
           </thead>
           <tbody className="divide-y divide-linea">
             {pedidos.map((pedido) => (
-              <tr key={pedido._id} className="group relative transition-colors hover:bg-crema/50">
+              <tr key={pedido._id} className={cn('group relative transition-colors hover:bg-crema/50', seleccion?.ids.has(pedido._id) && 'bg-celeste-50/70')}>
+                {seleccion && (
+                  <td className="py-3 pl-4">
+                    <input
+                      type="checkbox"
+                      className="relative z-10 size-4.5 rounded accent-azul"
+                      aria-label={`Seleccionar el pedido ${codigoPedido(pedido)}`}
+                      checked={seleccion.ids.has(pedido._id)}
+                      onChange={() => seleccion.onToggle(pedido)}
+                    />
+                  </td>
+                )}
                 <td className="tabular px-4 py-3 font-semibold whitespace-nowrap text-gris">{codigoPedido(pedido)}</td>
                 <td className="px-4 py-3 whitespace-nowrap text-gris">{formatFecha(pedido.fechaPedido)}</td>
                 <td className="max-w-56 px-4 py-3">
                   <Link to={`${basePath}/${pedido._id}`} className="block truncate font-semibold text-tinta after:absolute after:inset-0 group-hover:text-azul">
                     {pedido.nombreCliente}
                   </Link>
+                  <MotivoCancelacion pedido={pedido} compacto />
                 </td>
                 {mostrarVendedor && <td className="max-w-40 truncate px-4 py-3">{pedido.vendedorNombre}</td>}
                 <td className="px-4 py-3">{pedido.zonaNombre}</td>
@@ -119,6 +185,8 @@ export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreReparti
                   <span className="flex flex-wrap items-center gap-1">
                     <EstadoBadge pedido={pedido} />
                     <VerBoletaButton pedido={pedido} variant="link" />
+                    {seleccion && <EstadoRendicion pedido={pedido} />}
+                    {seleccion && <EstadoPagoEnvio pedido={pedido} />}
                   </span>
                 </td>
                 {onAsignar && (

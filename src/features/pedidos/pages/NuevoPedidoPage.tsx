@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { EmptyState, PageHeader } from '@/components/ui/Card'
 import { PageLoader } from '@/components/ui/Spinner'
 import { useToast } from '@/components/ui/useToast'
@@ -14,6 +14,7 @@ import { estaAsignado } from '../permisos'
 /** CU-03: el vendedor (o un admin) crea un pedido. */
 export function NuevoPedidoPage({ basePath = '/pedidos' }: { basePath?: string }) {
   const navigate = useNavigate()
+  const [params] = useSearchParams()
   const toast = useToast()
   const crear = useCrearPedido()
   const defaults = useMemo(() => pedidoFormDefaults(), [])
@@ -34,13 +35,15 @@ export function NuevoPedidoPage({ basePath = '/pedidos' }: { basePath?: string }
         defaultValues={defaults}
         submitLabel="Crear pedido"
         admin={admin}
+        // "Vender" desde el catálogo general (CU-21 → CU-22) abre el formulario con ese producto.
+        catalogoInicial={params.get('catalogo') ?? undefined}
         onCancel={() => navigate(basePath)}
         onSubmit={async (values) => {
           const pedido = await crear.mutateAsync(toCreatePayload(values))
           toast.success(
             estaAsignado(pedido)
               ? `Pedido ${codigoPedido(pedido)} creado y asignado a un delivery.`
-              : `Pedido ${codigoPedido(pedido)} creado. Ya está disponible para los deliverys.`,
+              : `Pedido ${codigoPedido(pedido)} creado. Queda sin asignar hasta que un admin lo asigne a un delivery.`,
           )
           navigate(`${basePath}/${pedido._id}`, { replace: true })
         }}

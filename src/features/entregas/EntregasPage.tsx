@@ -1,142 +1,144 @@
+import { useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { Button } from '@/components/ui/Button'
 import { EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
+import { ContadorEntregados } from '@/features/pedidos/components/ContadorEntregados'
 import { Pagination } from '@/components/ui/Pagination'
 import { PageLoader } from '@/components/ui/Spinner'
 import { Tabs } from '@/components/ui/Tabs'
 import { useUsuario } from '@/features/auth/useAuth'
-import { usePedidos, type Transicion } from '@/features/pedidos/api'
+import { usePedidos } from '@/features/pedidos/api'
 import { useAccionPedido } from '@/features/pedidos/useAccionPedido'
-import type { Estado, Pedido } from '@/features/pedidos/types'
-import type { Usuario } from '@/features/usuarios/types'
+import type { Estado } from '@/features/pedidos/types'
 import { getErrorMessage } from '@/lib/api/client'
+import { useDebounced } from '@/lib/useDebounced'
+import { BuscarPedido } from './BuscarPedido'
 import { EntregaCard } from './EntregaCard'
+import { soloNumero } from './soloNumero'
 
-type Tab = 'disponibles' | 'pendientes' | 'entregados'
+type Tab = 'asignados' | 'pendientes' | 'entregados' | 'cancelados'
 
-const tabs: Record<Tab, { estado: Estado; vacio: string; detalle: string }> = {
-  disponibles: {
+const tabs: Record<Tab, { label: string; estado: Estado; vacio: string; detalle: string }> = {
+  asignados: {
+    label: 'Asignados',
     estado: 'INICIADO',
-    vacio: 'No hay pedidos disponibles',
-    detalle: 'Cuando un vendedor cargue un pedido nuevo, va a aparecer acá. La lista se actualiza sola.',
+    vacio: 'No tenés pedidos asignados',
+    detalle: 'Cuando te asignen un pedido, va a aparecer acá. La lista se actualiza sola.',
   },
   pendientes: {
+    label: 'Pendientes',
     estado: 'TOMADO',
     vacio: 'No tenés entregas pendientes',
-    detalle: 'Tomá un pedido de la pestaña "Disponibles" para empezar.',
+    detalle: 'Tomá un pedido de la pestaña "Asignados" cuando lo retires.',
   },
   entregados: {
+    label: 'Entregados',
     estado: 'ENTREGADO',
     vacio: 'Todavía no entregaste pedidos',
     detalle: 'Los pedidos que marques como entregados quedan registrados acá.',
   },
+  cancelados: {
+    label: 'Cancelados',
+    estado: 'CANCELADO',
+    vacio: 'No tenés pedidos cancelados',
+    detalle: 'Los pedidos tuyos que se cancelen (por vos, el vendedor o el admin) quedan registrados acá.',
+  },
 }
 
-// Los disponibles cambian solos (otros deliverys los toman, el admin asigna): refresco moderado por el rate limit.
+const ORDEN = ['asignados', 'pendientes', 'entregados', 'cancelados'] as const satisfies readonly Tab[]
+
+// Los asignados cambian solos (el admin asigna o reasigna): refresco moderado por el rate limit.
 const REFRESCO = 30_000
 
-/** CU-06/07/08: el delivery ve sus asignados y los disponibles, toma y entrega. */
+/** CU-06/07/08: el delivery ve solo los pedidos que le asignaron, los toma al retirarlos y los entrega. */
 export function EntregasPage() {
   const usuario = useUsuario()
   const [params, setParams] = useSearchParams()
-  const tab: Tab = (['disponibles', 'pendientes', 'entregados'] as const).find((value) => value === params.get('tab')) ?? 'disponibles'
+  // Un enlace viejo (?tab=disponibles) cae en la primera pestaña.
+  const tab: Tab = ORDEN.find((value) => value === params.get('tab')) ?? 'asignados'
   const pagina = Math.max(1, Number(params.get('pagina')) || 1)
   const config = tabs[tab]
-  const enDisponibles = tab === 'disponibles'
-
-  // En "Disponibles": primero los asignados a mí (por un admin o por la zona), después los libres.
-  const asignados = usePedidos({ estado: 'INICIADO', repartidorId: usuario._id, limite: 100 }, { refetchInterval: REFRESCO, enabled: enDisponibles })
+  // El número queda en la URL para no perder la búsqueda al volver del detalle.
+  const [busqueda, setBusqueda] = useState(() => soloNumero(params.get('numero') ?? ''))
+  const numero = useDebounced(busqueda)
+  // Se busca en todos los estados: el delivery no tiene que saber en qué pestaña está el pedido.
   const query = usePedidos(
-    enDisponibles ? { estado: 'INICIADO', sinAsignar: true, pagina, limite: 20 } : { estado: config.estado, pagina, limite: 20 },
-    { refetchInterval: enDisponibles ? REFRESCO : undefined },
+    busqueda && numero ? { numero: Number(numero), pagina: 1, limite: 20 } : { estado: config.estado, pagina, limite: 20 },
+    { refetchInterval: busqueda || tab === 'asignados' ? REFRESCO : undefined },
   )
+  // Mientras escribe o llega la respuesta, lo que hay en pantalla no es de este número.
+  const buscando = busqueda !== '' && (busqueda !== numero || query.isPlaceholderData)
   const { pedir, enCurso, dialogo } = useAccionPedido()
-  const misAsignados = enDisponibles ? (asignados.data?.datos ?? []) : []
 
   function cambiar(next: { tab?: Tab; pagina?: number }) {
     const nextParams = new URLSearchParams()
     const nextTab = next.tab ?? tab
-    if (nextTab !== 'disponibles') nextParams.set('tab', nextTab)
+    if (nextTab !== 'asignados') nextParams.set('tab', nextTab)
     if (next.pagina && next.pagina > 1) nextParams.set('pagina', String(next.pagina))
     setParams(nextParams, { replace: true })
   }
 
-  const cargando = query.isPending || (enDisponibles && asignados.isPending)
-  const error = query.error ?? (enDisponibles ? asignados.error : null)
+  function buscar(value: string) {
+    setBusqueda(value)
+    const nextParams = new URLSearchParams(params)
+    if (value) nextParams.set('numero', value)
+    else nextParams.delete('numero')
+    setParams(nextParams, { replace: true })
+  }
 
   return (
     <>
-      <PageHeader title="Entregas" description={`Hola, ${usuario.nombre.split(' ')[0]}. Elegí un pedido para llevar o terminá tus pendientes.`} />
-      <div className="mb-5">
-        <Tabs
-          label="Pedidos por estado"
-          value={tab}
-          onChange={(value) => cambiar({ tab: value })}
-          items={[
-            { value: 'disponibles', label: 'Disponibles' },
-            { value: 'pendientes', label: 'Pendientes' },
-            { value: 'entregados', label: 'Entregados' },
-          ]}
-        />
+      <PageHeader
+        title="Entregas"
+        description={`Hola, ${usuario.nombre.split(' ')[0]}. Estos son los pedidos que te asignaron.`}
+        actions={<ContadorEntregados />}
+      />
+      <div className="mb-5 space-y-3">
+        <BuscarPedido value={busqueda} onChange={buscar} />
+        {!busqueda && (
+          <Tabs
+            label="Pedidos por estado"
+            value={tab}
+            onChange={(value) => cambiar({ tab: value })}
+            items={ORDEN.map((value) => ({ value, label: tabs[value].label }))}
+          />
+        )}
       </div>
 
-      {cargando ? (
+      {query.isPending || buscando ? (
         <PageLoader />
-      ) : error || !query.data ? (
-        <ErrorState
-          message={getErrorMessage(error)}
-          onRetry={() => {
-            void query.refetch()
-            if (enDisponibles) void asignados.refetch()
-          }}
+      ) : query.error || !query.data ? (
+        <ErrorState message={getErrorMessage(query.error)} onRetry={() => void query.refetch()} />
+      ) : query.data.total === 0 && busqueda ? (
+        <EmptyState
+          title={`No tenés el pedido #${busqueda}`}
+          description="Fijate que el número esté bien. Si es correcto, no está asignado a vos."
+          action={
+            <Button variant="secondary" onClick={() => buscar('')}>
+              Ver todos mis pedidos
+            </Button>
+          }
         />
-      ) : query.data.total === 0 && misAsignados.length === 0 ? (
+      ) : query.data.total === 0 ? (
         <EmptyState title={config.vacio} description={config.detalle} />
       ) : (
-        <div className="space-y-8">
-          {misAsignados.length > 0 && (
-            <section aria-labelledby="asignados-titulo" className="space-y-3">
-              <h2 id="asignados-titulo" className="text-base font-bold text-naranja-700">
-                Asignados a vos ({misAsignados.length})
-              </h2>
-              <ListaEntregas pedidos={misAsignados} usuario={usuario} pedir={pedir} enCurso={enCurso?.id} />
-            </section>
-          )}
-          {enDisponibles && misAsignados.length > 0 && query.data.total === 0 ? null : (
-            <section aria-labelledby={enDisponibles ? 'libres-titulo' : undefined} className="space-y-3">
-              {enDisponibles && misAsignados.length > 0 && (
-                <h2 id="libres-titulo" className="text-base font-bold text-tinta">
-                  Disponibles para todos
-                </h2>
-              )}
-              <ListaEntregas pedidos={query.data.datos} usuario={usuario} pedir={pedir} enCurso={enCurso?.id} />
-              <Pagination pagina={query.data.pagina} limite={query.data.limite} total={query.data.total} onChange={(value) => cambiar({ pagina: value })} />
-            </section>
-          )}
+        <div className="space-y-3">
+          <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {query.data.datos.map((pedido) => (
+              <li key={pedido._id}>
+                <EntregaCard
+                  pedido={pedido}
+                  usuario={usuario}
+                  onAccion={(accion) => pedir(pedido, accion)}
+                  cargando={enCurso?.id === pedido._id}
+                />
+              </li>
+            ))}
+          </ul>
+          <Pagination pagina={query.data.pagina} limite={query.data.limite} total={query.data.total} onChange={(value) => cambiar({ pagina: value })} />
         </div>
       )}
       {dialogo}
     </>
-  )
-}
-
-function ListaEntregas({
-  pedidos,
-  usuario,
-  pedir,
-  enCurso,
-}: {
-  pedidos: Pedido[]
-  usuario: Usuario
-  pedir: (pedido: Pedido, accion: Transicion) => void
-  enCurso?: string
-}) {
-  return (
-    <ul className="grid gap-4 md:grid-cols-2">
-      {pedidos.map((pedido) => (
-        <li key={pedido._id}>
-          <EntregaCard pedido={pedido} usuario={usuario} onAccion={(accion) => pedir(pedido, accion)} cargando={enCurso === pedido._id} />
-        </li>
-      ))}
-    </ul>
   )
 }

@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   Controller,
   useFieldArray,
@@ -7,13 +7,11 @@ import {
   useWatch,
   type Control,
   type FieldErrors,
-  type UseFormGetValues,
   type UseFormRegister,
-  type UseFormSetValue,
 } from 'react-hook-form'
 import { Button } from '@/components/ui/Button'
 import { Card, CardSection } from '@/components/ui/Card'
-import { Checkbox, Field, FormError, Input, Select, Textarea } from '@/components/ui/Field'
+import { Field, FormError, Input, Select, Textarea } from '@/components/ui/Field'
 import { Icon } from '@/components/ui/Icon'
 import { MoneyInput } from '@/components/ui/MoneyInput'
 import { PageLoader } from '@/components/ui/Spinner'
@@ -22,10 +20,12 @@ import type { Usuario } from '@/features/usuarios/types'
 import { useZonasActivas, type Zona } from '@/features/zonas/api'
 import { ApiError } from '@/lib/api/client'
 import { applyApiErrors } from '@/lib/api/errors'
-import { formatGs } from '@/lib/format'
-import { CAMPOS_PEDIDO, calcularMontos, ganancia, pedidoFormSchema, productoVacio, type PedidoFormValues } from '../form'
+import { formatGs, formatNumero } from '@/lib/format'
+import { CAMPOS_PEDIDO, calcularMontos, crearPedidoSchema, ganancia, lineaCatalogo, type PedidoFormValues } from '../form'
+import { etiquetaDelivery } from '../cobro'
 import { enlaceMapa, normalizarEntrega, UBICACION_RETIRO } from '../ubicacion'
-import { ProductoCombobox } from './ProductoCombobox'
+import { CatalogoPicker } from './CatalogoPicker'
+import { MetodoCobroSelector } from './MetodoCobroSelector'
 
 /** Zona histórica del pedido en edición (puede estar inactiva y conserva su tarifa). */
 export interface ZonaActual {
@@ -46,11 +46,15 @@ export interface OpcionesAdmin {
 interface PedidoFormProps {
   defaultValues: PedidoFormValues
   zonaActual?: ZonaActual
+  /** false al editar un pedido ya tomado o cerrado que se cargó cuando el precio incluía el envío: conserva esa regla. */
+  envioAparte?: boolean
   submitLabel: string
   onSubmit: (values: PedidoFormValues) => Promise<unknown>
   onCancel: () => void
   emptyZonas?: ReactNode
   admin?: OpcionesAdmin
+  /** Producto del catálogo general con el que arranca (botón "Vender" del catálogo, CU-22). */
+  catalogoInicial?: string
 }
 
 /** Errores de negocio sin `detalles` que corresponden a un campo puntual. */
@@ -59,19 +63,29 @@ const erroresDeCampo: Array<[RegExp, 'vendedorId' | 'repartidorId']> = [
   [/^Delivery inexistente/i, 'repartidorId'],
 ]
 
-export function PedidoForm({ defaultValues, zonaActual, submitLabel, onSubmit, onCancel, emptyZonas, admin }: PedidoFormProps) {
+/** Si la zona no cambió, el pedido conserva su tarifa histórica. */
+const buscarZona = (zonaId: string, opciones: ZonaActual[], zonaActual?: ZonaActual) =>
+  zonaActual && zonaId === zonaActual.id ? zonaActual : opciones.find((opcion) => opcion.id === zonaId)
+
+export function PedidoForm({ defaultValues, zonaActual, envioAparte = true, submitLabel, onSubmit, onCancel, emptyZonas, admin, catalogoInicial }: PedidoFormProps) {
   const zonas = useZonasActivas()
   const usuario = useUsuario()
   const [formError, setFormError] = useState<string | null>(null)
+  const opciones: ZonaActual[] = (zonas.data ?? []).map((zona: Zona) => ({
+    id: zona._id,
+    nombre: zona.nombre,
+    costoDelivery: zona.costoDelivery,
+    requiereTransportadora: zona.requiereTransportadora,
+    repartidorDefaultId: zona.repartidorDefaultId ?? null,
+  }))
+  const costoDelivery = (zonaId: string) => buscarZona(zonaId, opciones, zonaActual)?.costoDelivery
   const {
     register,
     control,
     handleSubmit,
     setError,
-    setValue,
-    getValues,
     formState: { errors, isSubmitting },
-  } = useForm<PedidoFormValues>({ resolver: zodResolver(pedidoFormSchema), defaultValues, mode: 'onTouched' })
+  } = useForm<PedidoFormValues>({ resolver: zodResolver(crearPedidoSchema(costoDelivery, envioAparte)), defaultValues, mode: 'onTouched' })
 
   const submit = handleSubmit(async (values) => {
     setFormError(null)
@@ -87,13 +101,6 @@ export function PedidoForm({ defaultValues, zonaActual, submitLabel, onSubmit, o
 
   if (zonas.isPending) return <PageLoader />
 
-  const opciones: ZonaActual[] = (zonas.data ?? []).map((zona: Zona) => ({
-    id: zona._id,
-    nombre: zona.nombre,
-    costoDelivery: zona.costoDelivery,
-    requiereTransportadora: zona.requiereTransportadora,
-    repartidorDefaultId: zona.repartidorDefaultId ?? null,
-  }))
   const zonaActualInactiva = zonaActual && !opciones.some((zona) => zona.id === zonaActual.id)
   if (opciones.length === 0 && !zonaActual && emptyZonas) return <>{emptyZonas}</>
 
@@ -146,10 +153,9 @@ export function PedidoForm({ defaultValues, zonaActual, submitLabel, onSubmit, o
           control={control}
           register={register}
           errors={errors}
-          setValue={setValue}
-          getValues={getValues}
-          // El vendedor usa su catálogo; el admin, el del vendedor elegido (con "Yo" no hay catálogo).
-          catalogo={usuario.rol === 'VENDEDOR' ? 'propio' : admin ? 'del-vendedor-elegido' : 'ninguno'}
+          envioAparte={envioAparte}
+          esVendedor={usuario.rol === 'VENDEDOR'}
+          catalogoInicial={catalogoInicial}
         />
 
         <CardSection title="Ubicaciones">
@@ -169,8 +175,7 @@ export function PedidoForm({ defaultValues, zonaActual, submitLabel, onSubmit, o
         </CardSection>
 
         <CardSection title="Cobro">
-          <Checkbox label="El cliente ya le pagó al vendedor (por ejemplo, por transferencia)" {...register('pagoDirectoVendedor')} />
-          <p className="mt-1 text-xs text-gris">El delivery no le cobra nada al cliente y en el reporte se descuenta el costo del delivery.</p>
+          <CobroField control={control} costoDelivery={costoDelivery} envioAparte={envioAparte} errorMonto={errors.montoTransferencia?.message} />
         </CardSection>
 
         <CardSection title="Observaciones">
@@ -181,7 +186,7 @@ export function PedidoForm({ defaultValues, zonaActual, submitLabel, onSubmit, o
       </div>
 
       <div className="space-y-3 lg:sticky lg:top-24">
-        <ResumenMontos control={control} opciones={opciones} zonaActual={zonaActual} />
+        <ResumenMontos control={control} opciones={opciones} zonaActual={zonaActual} envioAparte={envioAparte} />
         <Button type="submit" block size="lg" loading={isSubmitting}>
           {submitLabel}
         </Button>
@@ -209,7 +214,7 @@ function AdminSection({
   const zonaId = useWatch({ control, name: 'zonaId' })
   const zona = opciones.find((opcion) => opcion.id === zonaId)
   const porDefecto = zona?.repartidorDefaultId ? admin.repartidores.find((usuario) => usuario._id === zona.repartidorDefaultId) : undefined
-  const automatico = !zona ? 'según la zona' : porDefecto ? porDefecto.nombre : 'sin asignar (disponible para todos)'
+  const automatico = !zona ? 'según la zona' : porDefecto ? porDefecto.nombre : 'sin asignar (lo asigna un admin)'
   const vendedores = admin.vendedores.filter((usuario) => usuario.activo)
   const repartidores = admin.repartidores.filter((usuario) => usuario.activo)
 
@@ -257,90 +262,79 @@ function AvisoTransportadora({ control, opciones }: { control: Control<PedidoFor
   )
 }
 
-type Catalogo = 'propio' | 'del-vendedor-elegido' | 'ninguno'
-
+/** CU-22: los productos salen siempre del catálogo de la empresa, sea quien sea el que carga el pedido. */
 function ProductosSection({
   control,
   register,
   errors,
-  setValue,
-  getValues,
-  catalogo,
+  envioAparte,
+  esVendedor,
+  catalogoInicial,
 }: {
   control: Control<PedidoFormValues>
   register: UseFormRegister<PedidoFormValues>
   errors: FieldErrors<PedidoFormValues>
-  setValue: UseFormSetValue<PedidoFormValues>
-  getValues: UseFormGetValues<PedidoFormValues>
-  catalogo: Catalogo
+  envioAparte: boolean
+  esVendedor: boolean
+  catalogoInicial?: string
 }) {
   const { fields, append, remove } = useFieldArray({ control, name: 'productos' })
-  const [productos, vendedorId] = useWatch({ control, name: ['productos', 'vendedorId'] })
-  const habilitado = catalogo === 'propio' || (catalogo === 'del-vendedor-elegido' && Boolean(vendedorId))
-
-  // Si el admin cambia de vendedor, los productos elegidos del catálogo anterior dejan de valer.
-  const vendedorPrevio = useRef(vendedorId)
-  useEffect(() => {
-    if (vendedorPrevio.current === vendedorId) return
-    vendedorPrevio.current = vendedorId
-    getValues('productos').forEach((item, index) => {
-      if (item.productoId) setValue(`productos.${index}.productoId`, '', { shouldDirty: true })
-    })
-  }, [vendedorId, getValues, setValue])
+  // Se abre solo si se llegó desde "Vender".
+  const [picker, setPicker] = useState<{ productoInicialId?: string } | null>(catalogoInicial ? { productoInicialId: catalogoInicial } : null)
+  const productos = useWatch({ control, name: 'productos' })
+  const errorLista = errors.productos?.root?.message ?? errors.productos?.message
 
   return (
     <CardSection
       title="Productos"
       action={
-        <Button variant="secondary" size="sm" onClick={() => append(productoVacio())} disabled={fields.length >= 100}>
-          <Icon name="plus" className="size-4" /> Agregar
+        <Button variant="secondary" size="sm" onClick={() => setPicker({})} disabled={fields.length >= 100}>
+          <Icon name="plus" className="size-4" /> Agregar producto
         </Button>
       }
     >
+      {picker && (
+        <CatalogoPicker
+          productoInicialId={picker.productoInicialId}
+          etiquetaCosto={esVendedor ? 'Tu costo' : 'Costo vendedor'}
+          onClose={() => setPicker(null)}
+          onElegir={(producto, variante, cantidad) => {
+            append(lineaCatalogo(producto, variante, cantidad))
+            setPicker(null)
+          }}
+        />
+      )}
       <p className="mb-3 text-xs text-gris">
-        <strong className="font-semibold text-tinta">Precio de venta:</strong> lo que paga el cliente por unidad.{' '}
-        <strong className="font-semibold text-tinta">Costo:</strong> lo que te cuesta a vos por unidad; es opcional, solo sirve para calcular la ganancia y el delivery no lo ve.
+        Los productos salen del <strong className="font-semibold text-tinta">catálogo de la empresa</strong>: descuentan stock y su costo es fijo.{' '}
+        <strong className="font-semibold text-tinta">Precio de venta:</strong> {envioAparte
+          ? 'lo que vale el producto por unidad, sin el envío: el delivery de la zona se suma aparte y lo paga el cliente.'
+          : 'lo que paga el cliente por unidad. Este pedido se cargó con el envío incluido en el precio y lo conserva: el delivery se descuenta al rendir.'}
       </p>
+      {fields.length === 0 && (
+        <p className="rounded-xl border border-dashed border-linea px-3 py-6 text-center text-sm text-gris">Todavía no agregaste productos.</p>
+      )}
       <ul className="space-y-3">
         {fields.map((field, index) => {
           const fila = errors.productos?.[index]
           const item = productos?.[index]
           const subtotal = item && Number.isFinite(item.cantidad) && Number.isFinite(item.precioUnitario) ? item.cantidad * item.precioUnitario : null
+          // Los pedidos viejos pueden tener líneas escritas a mano: se conservan, con su costo editable.
+          const delCatalogo = Boolean(field.catalogoId)
           return (
             <li key={field.id} className="rounded-xl border border-linea bg-crema/40 p-3">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-[88px_minmax(0,1fr)_minmax(0,1fr)]">
-                <Controller
-                  control={control}
-                  name={`productos.${index}.nombre`}
-                  render={({ field: nombre }) => (
-                    <Field label={`Producto ${index + 1}`} error={fila?.nombre?.message} className="col-span-full">
-                      {(a11y) => (
-                        <ProductoCombobox
-                          a11y={a11y}
-                          ref={nombre.ref}
-                          name={nombre.name}
-                          value={nombre.value}
-                          onBlur={nombre.onBlur}
-                          habilitado={habilitado}
-                          vendedorId={catalogo === 'del-vendedor-elegido' ? vendedorId : undefined}
-                          onChange={(valor) => {
-                            nombre.onChange(valor)
-                            // Cambiar el nombre de uno del catálogo lo desvincula (precio y costo quedan).
-                            if (getValues(`productos.${index}.productoId`)) setValue(`productos.${index}.productoId`, '', { shouldDirty: true })
-                          }}
-                          onElegir={(producto) => {
-                            const opciones = { shouldDirty: true, shouldValidate: true }
-                            nombre.onChange(producto.nombre)
-                            setValue(`productos.${index}.productoId`, producto._id, opciones)
-                            setValue(`productos.${index}.precioUnitario`, producto.precioVenta, opciones)
-                            setValue(`productos.${index}.costoUnitario`, producto.costo, opciones)
-                          }}
-                        />
-                      )}
-                    </Field>
-                  )}
-                />
-                <Field label="Cantidad" error={fila?.cantidad?.message}>
+                <div className="col-span-full space-y-1">
+                  <p className="text-sm font-semibold text-tinta">Producto {index + 1}</p>
+                  <p className="flex min-h-11 flex-wrap items-center gap-2 rounded-xl border border-linea bg-white px-3.5 py-2 text-sm">
+                    <span className="font-semibold">{field.nombre}</span>
+                    {!delCatalogo && <span className="rounded-full bg-apagado-50 px-2 py-0.5 text-xs font-semibold text-apagado">Fuera del catálogo</span>}
+                  </p>
+                </div>
+                <Field
+                  label="Cantidad"
+                  hint={Number.isFinite(item?.stockDisponible) ? `Hay ${formatNumero(item!.stockDisponible)}` : undefined}
+                  error={fila?.cantidad?.message}
+                >
                   {(a11y) => (
                     <Input {...a11y} type="number" inputMode="numeric" min={1} step={1} className="tabular" {...register(`productos.${index}.cantidad`, { valueAsNumber: true })} />
                   )}
@@ -354,41 +348,45 @@ function ProductosSection({
                     </Field>
                   )}
                 />
-                <Controller
-                  control={control}
-                  name={`productos.${index}.costoUnitario`}
-                  render={({ field: costo, fieldState }) => (
-                    <Field label="Costo" optional error={fieldState.error?.message} className="col-span-2 sm:col-span-1">
-                      {(a11y) => <MoneyInput {...a11y} ref={costo.ref} name={costo.name} value={costo.value} onChange={costo.onChange} onBlur={costo.onBlur} />}
-                    </Field>
-                  )}
-                />
+                {delCatalogo ? (
+                  // El costo de una línea del catálogo es el precio a vendedores: lo fija el servidor.
+                  <Field
+                    label={esVendedor ? 'Tu costo' : 'Costo del vendedor'}
+                    hint={esVendedor ? 'Lo que le pagás a la empresa.' : 'Precio a vendedores.'}
+                    className="col-span-2 sm:col-span-1"
+                  >
+                    {(a11y) => <MoneyInput {...a11y} value={field.costoUnitario} onChange={() => undefined} readOnly disabled />}
+                  </Field>
+                ) : (
+                  <Controller
+                    control={control}
+                    name={`productos.${index}.costoUnitario`}
+                    render={({ field: costo, fieldState }) => (
+                      <Field label="Costo" optional error={fieldState.error?.message} className="col-span-2 sm:col-span-1">
+                        {(a11y) => <MoneyInput {...a11y} ref={costo.ref} name={costo.name} value={costo.value} onChange={costo.onChange} onBlur={costo.onBlur} />}
+                      </Field>
+                    )}
+                  />
+                )}
               </div>
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span className="flex flex-wrap items-center gap-2 text-gris">
+                <span className="text-gris">
                   Subtotal: <span className="tabular font-semibold text-tinta">{subtotal === null ? '—' : formatGs(subtotal)}</span>
-                  {item?.productoId && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-naranja-50 px-2 py-0.5 text-xs font-semibold text-naranja-700">
-                      <Icon name="tag" className="size-3.5" /> Del catálogo
-                    </span>
-                  )}
                 </span>
-                {fields.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => remove(index)}
-                    className="flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-peligro hover:bg-peligro-50"
-                  >
-                    <Icon name="trash" className="size-4" /> Quitar
-                  </button>
-                )}
+                <button
+                  type="button"
+                  aria-label={`Quitar ${field.nombre}`}
+                  onClick={() => remove(index)}
+                  className="flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-peligro hover:bg-peligro-50"
+                >
+                  <Icon name="trash" className="size-4" /> Quitar
+                </button>
               </div>
             </li>
           )
         })}
       </ul>
-      {errors.productos?.root?.message && <p className="mt-2 text-xs font-medium text-peligro">{errors.productos.root.message}</p>}
-      {errors.productos?.message && <p className="mt-2 text-xs font-medium text-peligro">{errors.productos.message}</p>}
+      {errorLista && <p className="mt-2 text-xs font-medium text-peligro">{errorLista}</p>}
     </CardSection>
   )
 }
@@ -425,30 +423,75 @@ function EntregaField({
   )
 }
 
-function ResumenMontos({ control, opciones, zonaActual }: { control: Control<PedidoFormValues>; opciones: ZonaActual[]; zonaActual?: ZonaActual }) {
-  const [productos, zonaId, pagoDirecto] = useWatch({ control, name: ['productos', 'zonaId', 'pagoDirectoVendedor'] })
-  // Si la zona no cambió, el pedido conserva su tarifa histórica.
-  const zona = zonaActual && zonaId === zonaActual.id ? zonaActual : opciones.find((opcion) => opcion.id === zonaId)
-  const montos = calcularMontos(productos ?? [], zona?.costoDelivery ?? 0, pagoDirecto)
-  const gananciaVendedor = ganancia(montos.totalVenta, montos.totalCosto)
+/** Cómo paga el cliente (CU-11): contraentrega, todo al vendedor o mixto con el monto transferido. */
+function CobroField({
+  control,
+  costoDelivery,
+  envioAparte,
+  errorMonto,
+}: {
+  control: Control<PedidoFormValues>
+  costoDelivery: (zonaId: string) => number | undefined
+  envioAparte: boolean
+  errorMonto?: string
+}) {
+  const [productos, zonaId] = useWatch({ control, name: ['productos', 'zonaId'] })
+  const { montoTotal: total } = calcularMontos(productos ?? [], costoDelivery(zonaId) ?? 0, 'CONTRAENTREGA', Number.NaN, envioAparte)
+  return (
+    <Controller
+      control={control}
+      name="metodoCobro"
+      render={({ field: metodo }) => (
+        <Controller
+          control={control}
+          name="montoTransferencia"
+          render={({ field: monto }) => (
+            <MetodoCobroSelector
+              contexto="carga"
+              total={total}
+              value={metodo.value}
+              onChange={metodo.onChange}
+              transferencia={monto.value}
+              onTransferenciaChange={monto.onChange}
+              errorMonto={errorMonto}
+            />
+          )}
+        />
+      )}
+    />
+  )
+}
+
+function ResumenMontos({ control, opciones, zonaActual, envioAparte }: { control: Control<PedidoFormValues>; opciones: ZonaActual[]; zonaActual?: ZonaActual; envioAparte: boolean }) {
+  const [productos, zonaId, metodo, transferencia] = useWatch({ control, name: ['productos', 'zonaId', 'metodoCobro', 'montoTransferencia'] })
+  const zona = buscarZona(zonaId, opciones, zonaActual)
+  const montos = calcularMontos(productos ?? [], zona?.costoDelivery ?? 0, metodo, transferencia, envioAparte)
+  const gananciaVendedor = ganancia(montos, montos.totalCosto)
 
   return (
     <Card className="overflow-hidden">
       <div className="bg-azul px-5 py-3 text-sm font-bold text-white">Resumen</div>
       <dl className="tabular space-y-2.5 px-5 py-4 text-sm">
         <div className="flex justify-between gap-3">
-          <dt className="text-gris">Venta de productos</dt>
+          <dt className="text-gris">Total de la venta</dt>
           <dd className="font-semibold">{formatGs(montos.totalVenta)}</dd>
         </div>
         <div className="flex justify-between gap-3">
-          <dt className="text-gris">Delivery{zona ? ` (${zona.nombre})` : ''}</dt>
-          <dd className="font-semibold">{zona ? formatGs(montos.costoDelivery) : '—'}</dd>
+          <dt className="text-gris">{etiquetaDelivery(envioAparte)}
+            {zona ? ` · ${zona.nombre}` : ''}</dt>
+          <dd className="font-semibold whitespace-nowrap">{zona ? formatGs(montos.costoDelivery) : '—'}</dd>
         </div>
+        {montos.montoTransferencia > 0 && (
+          <div className="flex justify-between gap-3">
+            <dt className="text-gris">Transferido al vendedor</dt>
+            <dd className="font-semibold">{formatGs(montos.montoTransferencia)}</dd>
+          </div>
+        )}
         <div className="flex justify-between gap-3 border-t border-linea pt-2.5">
           <dt className="font-semibold">El delivery cobra</dt>
           <dd className="font-extrabold text-azul-900">{formatGs(montos.montoTotal)}</dd>
         </div>
-        {pagoDirecto && <p className="text-xs text-gris">El cliente ya le pagó al vendedor: el delivery no cobra nada.</p>}
+        {montos.pagoDirectoVendedor && <p className="text-xs text-gris">El cliente ya le pagó al vendedor: el delivery no cobra nada.</p>}
         <div className="rounded-lg bg-cafe-50 px-3 py-2">
           <div className="flex justify-between gap-3">
             <dt className="font-semibold text-cafe">A rendir</dt>
