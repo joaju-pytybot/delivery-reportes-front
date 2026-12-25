@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { Button } from '@/components/ui/Button'
 import { EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
 import { ContadorEntregados } from '@/features/pedidos/components/ContadorEntregados'
 import { Pagination } from '@/components/ui/Pagination'
@@ -9,7 +11,10 @@ import { usePedidos } from '@/features/pedidos/api'
 import { useAccionPedido } from '@/features/pedidos/useAccionPedido'
 import type { Estado } from '@/features/pedidos/types'
 import { getErrorMessage } from '@/lib/api/client'
+import { useDebounced } from '@/lib/useDebounced'
+import { BuscarPedido } from './BuscarPedido'
 import { EntregaCard } from './EntregaCard'
+import { soloNumero } from './soloNumero'
 
 type Tab = 'asignados' | 'pendientes' | 'entregados' | 'cancelados'
 
@@ -53,10 +58,16 @@ export function EntregasPage() {
   const tab: Tab = ORDEN.find((value) => value === params.get('tab')) ?? 'asignados'
   const pagina = Math.max(1, Number(params.get('pagina')) || 1)
   const config = tabs[tab]
+  // El número queda en la URL para no perder la búsqueda al volver del detalle.
+  const [busqueda, setBusqueda] = useState(() => soloNumero(params.get('numero') ?? ''))
+  const numero = useDebounced(busqueda)
+  // Se busca en todos los estados: el delivery no tiene que saber en qué pestaña está el pedido.
   const query = usePedidos(
-    { estado: config.estado, pagina, limite: 20 },
-    { refetchInterval: tab === 'asignados' ? REFRESCO : undefined },
+    busqueda && numero ? { numero: Number(numero), pagina: 1, limite: 20 } : { estado: config.estado, pagina, limite: 20 },
+    { refetchInterval: busqueda || tab === 'asignados' ? REFRESCO : undefined },
   )
+  // Mientras escribe o llega la respuesta, lo que hay en pantalla no es de este número.
+  const buscando = busqueda !== '' && (busqueda !== numero || query.isPlaceholderData)
   const { pedir, enCurso, dialogo } = useAccionPedido()
 
   function cambiar(next: { tab?: Tab; pagina?: number }) {
@@ -67,6 +78,14 @@ export function EntregasPage() {
     setParams(nextParams, { replace: true })
   }
 
+  function buscar(value: string) {
+    setBusqueda(value)
+    const nextParams = new URLSearchParams(params)
+    if (value) nextParams.set('numero', value)
+    else nextParams.delete('numero')
+    setParams(nextParams, { replace: true })
+  }
+
   return (
     <>
       <PageHeader
@@ -74,19 +93,32 @@ export function EntregasPage() {
         description={`Hola, ${usuario.nombre.split(' ')[0]}. Estos son los pedidos que te asignaron.`}
         actions={<ContadorEntregados />}
       />
-      <div className="mb-5">
-        <Tabs
-          label="Pedidos por estado"
-          value={tab}
-          onChange={(value) => cambiar({ tab: value })}
-          items={ORDEN.map((value) => ({ value, label: tabs[value].label }))}
-        />
+      <div className="mb-5 space-y-3">
+        <BuscarPedido value={busqueda} onChange={buscar} />
+        {!busqueda && (
+          <Tabs
+            label="Pedidos por estado"
+            value={tab}
+            onChange={(value) => cambiar({ tab: value })}
+            items={ORDEN.map((value) => ({ value, label: tabs[value].label }))}
+          />
+        )}
       </div>
 
-      {query.isPending ? (
+      {query.isPending || buscando ? (
         <PageLoader />
       ) : query.error || !query.data ? (
         <ErrorState message={getErrorMessage(query.error)} onRetry={() => void query.refetch()} />
+      ) : query.data.total === 0 && busqueda ? (
+        <EmptyState
+          title={`No tenés el pedido #${busqueda}`}
+          description="Fijate que el número esté bien. Si es correcto, no está asignado a vos."
+          action={
+            <Button variant="secondary" onClick={() => buscar('')}>
+              Ver todos mis pedidos
+            </Button>
+          }
+        />
       ) : query.data.total === 0 ? (
         <EmptyState title={config.vacio} description={config.detalle} />
       ) : (

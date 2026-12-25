@@ -348,6 +348,56 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     expect(tomarBody).toBe('')
   })
 
+  it('busca por número en todos los estados, y al borrar vuelve a la pestaña (CU-06)', async () => {
+    const pedidos = [
+      makePedido({ _id: '6737c000c2b4e8a1d4f00211', numero: 61, nombreCliente: 'CLIENTE ASIGNADO', repartidorId: delivery._id }),
+      makePedido({ _id: '6737c000c2b4e8a1d4f00212', numero: 72, nombreCliente: 'CLIENTE ENTREGADO', repartidorId: delivery._id, estado: 'ENTREGADO', entregadoAt: '2026-12-10T15:00:00.000Z' }),
+    ]
+    const consultas: string[] = []
+    server.use(
+      http.get(`${API}/pedidos`, ({ request }) => {
+        const params = new URL(request.url).searchParams
+        const numero = params.get('numero')
+        const estado = params.get('estado')
+        if (numero) consultas.push(`${numero}/${estado}`)
+        return HttpResponse.json(paginated(pedidos.filter((pedido) => (!numero || pedido.numero === Number(numero)) && (!estado || pedido.estado === estado))))
+      }),
+    )
+    const { user, router } = renderApp('/entregas', { usuario: delivery })
+    await screen.findByText('CLIENTE ASIGNADO')
+
+    const buscador = screen.getByRole('textbox', { name: 'Buscar por número de pedido' })
+    await user.type(buscador, '#72')
+    expect(buscador).toHaveValue('72')
+    expect(await screen.findByText('CLIENTE ENTREGADO')).toBeInTheDocument()
+    expect(screen.queryByText('CLIENTE ASIGNADO')).not.toBeInTheDocument()
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    expect(router.state.location.search).toBe('?numero=72')
+    // Una sola consulta, sin estado: ni una por tecla ni solo la pestaña abierta.
+    expect(consultas).toEqual(['72/null'])
+
+    await user.type(buscador, '9')
+    expect(await screen.findByText('No tenés el pedido #729')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Borrar búsqueda' }))
+    expect(await screen.findByText('CLIENTE ASIGNADO')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Asignados' })).toHaveAttribute('aria-selected', 'true')
+    expect(router.state.location.search).toBe('')
+  })
+
+  it('al volver del detalle sigue la búsqueda', async () => {
+    const pedido = makePedido({ numero: 61, nombreCliente: 'CLIENTE ASIGNADO', repartidorId: delivery._id })
+    server.use(
+      http.get(`${API}/pedidos`, () => HttpResponse.json(paginated([pedido]))),
+      http.get(`${API}/pedidos/:id`, () => HttpResponse.json(pedido)),
+    )
+    const { user, router } = renderApp('/entregas?tab=pendientes&numero=61', { usuario: delivery })
+    await user.click(await screen.findByRole('link', { name: 'CLIENTE ASIGNADO' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/entregas/${pedido._id}`))
+    await router.navigate(-1)
+    expect(await screen.findByRole('textbox', { name: 'Buscar por número de pedido' })).toHaveValue('61')
+  })
+
   it.each([
     ['contraentrega', false, /Cobro contraentrega/, /Transferencia al vendedor/],
     ['transferencia al vendedor', true, /Transferencia al vendedor/, /Cobro contraentrega/],
