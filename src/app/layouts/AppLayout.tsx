@@ -22,6 +22,8 @@ const navPorRol: Record<Rol, NavItem[]> = {
     { to: '/catalogo', label: 'Catálogo', icon: 'store' },
     { to: '/saldo', label: 'Mi saldo', icon: 'wallet' },
     { to: '/reportes', label: 'Reportes', icon: 'file' },
+    // Última: en una tablet no entran todas, y a esta también se llega con el botón de Mis pedidos (en el celular, solo así).
+    { to: '/estadisticas', label: 'Estadísticas', icon: 'chart', soloEscritorio: true },
   ],
   REPARTIDOR: [
     { to: '/entregas', label: 'Entregas', icon: 'truck' },

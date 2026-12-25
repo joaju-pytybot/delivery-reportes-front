@@ -26,7 +26,7 @@ export interface Estadisticas extends EstadisticasQuery {
   datos: PeriodoEstadisticas[]
 }
 
-/** CU-29 (solo ADMIN): pedidos y entregados por día, semana o mes. */
+/** CU-29 (ADMIN, o VENDEDOR con los suyos): pedidos y entregados por día, semana o mes. */
 export function useEstadisticas(query: EstadisticasQuery, enabled = true) {
   return useQuery({
     queryKey: ['estadisticas', query],

@@ -74,7 +74,7 @@ vendedores y deliverys desde `/registro`. Quedan pendientes hasta que el admin l
 
 | Rol | Rutas | Puede |
 |---|---|---|
-| Vendedor | `/pedidos`, `/pedidos/nuevo`, `/pedidos/:id`, `/catalogo`, `/reportes` | Crear, ver, editar y cancelar sus pedidos (mientras estén sin asignar o asignados); marcar "el cliente ya me pagó"; ver el catálogo de la empresa y vender de ahí; reporte mensual |
+| Vendedor | `/pedidos`, `/pedidos/nuevo`, `/pedidos/:id`, `/catalogo`, `/estadisticas`, `/reportes` | Crear, ver, editar y cancelar sus pedidos (mientras estén sin asignar o asignados); marcar "el cliente ya me pagó"; ver el catálogo de la empresa y vender de ahí; estadísticas de sus pedidos (CU-29); reporte mensual |
 | Delivery | `/entregas` (Asignados / Pendientes / Entregados / Cancelados), `/reportes` | Ver solo los pedidos que le asignaron (no hay "disponibles para todos"), buscar uno por su número en cualquier estado, tomarlos al retirarlos, marcarlos como entregados, cancelar los suyos (asignados o tomados), subir la foto de la boleta de la transportadora |
 | Admin | `/admin/pedidos`, `/admin/deliverys`, `/admin/zonas`, `/admin/catalogo`, `/admin/usuarios`, `/admin/estadisticas`, `/reportes` | Todos los pedidos (crear a nombre de un vendedor, asignar o liberar el delivery), carga por delivery y zona, zonas con delivery por defecto, catálogo de la empresa (productos, stock y fotos), usuarios, estadísticas de pedidos y entregas (CU-29) y reportes |
 
@@ -105,7 +105,7 @@ src/
     catalogo/     catálogo de la empresa (y selector del formulario de pedido)
     entregas/     vista mobile-first del delivery
     reportes/     descarga del reporte mensual (PDF o Excel)
-    estadisticas/ pedidos y entregados por día, semana o mes (admin)
+    estadisticas/ pedidos y entregados por día, semana o mes (admin, y el vendedor los suyos)
     admin/        pedidos, deliverys, zonas y usuarios
   lib/            cliente HTTP (ApiError), formatos (Gs, fechas en America/Asuncion)
   test/           MSW, fixtures y helper para montar la app

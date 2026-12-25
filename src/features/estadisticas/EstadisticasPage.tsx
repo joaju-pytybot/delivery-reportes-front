@@ -5,6 +5,7 @@ import { cn } from '@/components/ui/cn'
 import { Field, Input } from '@/components/ui/Field'
 import { PageLoader } from '@/components/ui/Spinner'
 import { Tabs } from '@/components/ui/Tabs'
+import { useUsuario } from '@/features/auth/useAuth'
 import { getErrorMessage } from '@/lib/api/client'
 import { formatNumero } from '@/lib/format'
 import { AGRUPACIONES, useEstadisticas, type Agrupacion, type Estadisticas } from './api'
@@ -21,8 +22,12 @@ const textos: Record<Agrupacion, { tab: string; promedio: string; mejor: string;
 
 const promedio = new Intl.NumberFormat('es-PY', { maximumFractionDigits: 1 })
 
-/** CU-29 (ADMIN): cuántos pedidos entran y cuántos se entregan, por día, semana o mes. */
+/**
+ * CU-29: cuántos pedidos entran y cuántos se entregan, por día, semana o mes. El admin ve los de todos;
+ * el vendedor, solo los suyos (el alcance lo aplica el backend).
+ */
 export function EstadisticasPage() {
+  const esVendedor = useUsuario().rol === 'VENDEDOR'
   const [params, setParams] = useSearchParams()
   const agrupar = AGRUPACIONES.find((item) => item === params.get('agrupar')) ?? 'dia'
   const porDefecto = rangoPorDefecto(agrupar)
@@ -52,7 +57,14 @@ export function EstadisticasPage() {
 
   return (
     <>
-      <PageHeader title="Estadísticas" description="Cuántos pedidos entran y cuántos se entregan, y en qué fechas." />
+      <PageHeader
+        title="Estadísticas"
+        description={
+          esVendedor
+            ? 'Cuántos pedidos cargaste y cuántos se entregaron, y en qué fechas.'
+            : 'Cuántos pedidos entran y cuántos se entregan, y en qué fechas.'
+        }
+      />
 
       <div className="mb-5 grid items-end gap-4 md:grid-cols-[minmax(0,22rem)_1fr]">
         <Tabs

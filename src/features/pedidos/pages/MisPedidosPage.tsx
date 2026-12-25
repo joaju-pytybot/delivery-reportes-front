@@ -22,11 +22,18 @@ export function MisPedidosPage() {
         title="Mis pedidos"
         description="Seguí el estado de cada pedido que cargaste."
         actions={
-          <div className="flex items-end gap-6">
+          <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
             <ContadorEntregados />
-            <ButtonLink to="/pedidos/nuevo" className="hidden sm:inline-flex">
-              <Icon name="plus" className="size-4" /> Nuevo pedido
-            </ButtonLink>
+            {/* Juntos: si no entran al lado del contador, bajan los dos. */}
+            <div className="flex gap-3">
+              {/* En el celular es la única entrada: no está en la barra de abajo. */}
+              <ButtonLink to="/estadisticas" variant="secondary">
+                <Icon name="chart" className="size-4" /> Estadísticas
+              </ButtonLink>
+              <ButtonLink to="/pedidos/nuevo" className="hidden sm:inline-flex">
+                <Icon name="plus" className="size-4" /> Nuevo pedido
+              </ButtonLink>
+            </div>
           </div>
         }
       />

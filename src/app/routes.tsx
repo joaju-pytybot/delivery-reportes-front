@@ -47,6 +47,7 @@ export const routes: RouteObject[] = [
                   { path: '/catalogo', lazy: async () => ({ Component: (await pedidos()).Catalogo }) },
                   { path: '/catalogo/:id', lazy: async () => ({ Component: (await pedidos()).DetalleProductoCatalogo }) },
                   { path: '/saldo', lazy: async () => ({ Component: (await pedidos()).MiSaldo }) },
+                  { path: '/estadisticas', lazy: async () => ({ Component: (await pedidos()).Estadisticas }) },
                 ],
               },
               {

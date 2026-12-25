@@ -13,6 +13,8 @@ const datos: Estadisticas['datos'] = [
   { desde: '2026-12-22', hasta: '2026-12-22', pedidos: 3, entregados: 5 },
 ]
 
+const sinPedidos = { datos: [], total: 0, pagina: 1, limite: 20 }
+
 /** Responde con `datos` y guarda lo que se pidió. */
 function mockEstadisticas(respuesta = datos) {
   const pedidas: Record<string, string>[] = []
@@ -81,12 +83,34 @@ describe('estadísticas (CU-29)', () => {
     expect(await screen.findByText('No hubo pedidos ni entregas en estas fechas')).toBeInTheDocument()
   })
 
-  it.each(['VENDEDOR', 'REPARTIDOR'] as const)('un %s no entra ni ve el enlace', async (rol) => {
+  it('el vendedor llega desde Mis pedidos y ve las suyas, sin mandar de quién son', async () => {
     const pedidas = mockEstadisticas()
-    server.use(http.get(`${API}/pedidos`, () => HttpResponse.json({ datos: [], total: 0, pagina: 1, limite: 20 })))
-    const { router } = renderApp('/admin/estadisticas', { usuario: makeUsuario(rol) })
-    await waitFor(() => expect(router.state.location.pathname).not.toBe('/admin/estadisticas'))
-    expect(screen.queryByRole('link', { name: 'Estadísticas' })).not.toBeInTheDocument()
+    server.use(http.get(`${API}/pedidos`, () => HttpResponse.json(sinPedidos)))
+    const { user, router } = renderApp('/pedidos', { usuario: makeUsuario('VENDEDOR') })
+    // En el celular no está en la barra de abajo: se entra con el botón de la página.
+    await user.click(await within(await screen.findByRole('main')).findByRole('link', { name: 'Estadísticas' }))
+
+    expect(await screen.findByRole('table')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/estadisticas')
+    expect(screen.getByText(/Cuántos pedidos cargaste/)).toBeInTheDocument()
+    expect(pedidas).toEqual([{ ...rangoPorDefecto('dia'), agrupar: 'dia' }])
+  })
+
+  it.each([
+    ['VENDEDOR', '/admin/estadisticas'],
+    ['REPARTIDOR', '/admin/estadisticas'],
+    ['REPARTIDOR', '/estadisticas'],
+    ['ADMIN', '/estadisticas'],
+  ] as const)('un %s no entra a %s', async (rol, ruta) => {
+    const pedidas = mockEstadisticas()
+    server.use(
+      http.get(`${API}/pedidos`, () => HttpResponse.json(sinPedidos)),
+      http.get(`${API}/usuarios`, () => HttpResponse.json(sinPedidos)),
+      http.get(`${API}/zonas`, () => HttpResponse.json(sinPedidos)),
+    )
+    const { router } = renderApp(ruta, { usuario: makeUsuario(rol) })
+    await waitFor(() => expect(router.state.location.pathname).not.toBe(ruta))
+    if (rol === 'REPARTIDOR') expect(screen.queryByRole('link', { name: 'Estadísticas' })).not.toBeInTheDocument()
     expect(pedidas).toEqual([])
   })
 })
