@@ -60,8 +60,8 @@ export function SaldoVendedorPage({ vendedorId, quien, volver }: Props) {
         title={esAdmin ? `Saldo de ${nombre ?? 'vendedor'}` : 'Mi saldo'}
         description={
           esAdmin
-            ? 'Pedidos entregados de este vendedor. Marcá el saldo como pagado cuando se lo pagues (o te pague) fuera del sistema.'
-            : 'Lo que la empresa te debe (o vos le debés) por tus pedidos entregados: lo que hay que rendir menos los productos del catálogo de la empresa.'
+            ? 'Pedidos entregados de este vendedor con productos del catálogo. Marcá el saldo como pagado cuando se lo pagues (o te pague) fuera del sistema.'
+            : 'Lo que la empresa te debe (o vos le debés) por tus pedidos entregados con productos del catálogo: lo que hay que rendir menos esos productos.'
         }
       />
       <div className="mb-5">
@@ -93,7 +93,7 @@ export function SaldoVendedorPage({ vendedorId, quien, volver }: Props) {
             {pedidos.data.total === 0 ? (
               <EmptyState
                 title={liquidado ? 'Todavía no hay pagos registrados' : 'No hay pedidos pendientes'}
-                description={liquidado ? 'Cuando se marque un saldo como pagado, aparece acá.' : 'Los pedidos entregados aparecen acá hasta que se liquida su saldo.'}
+                description={liquidado ? 'Cuando se marque un saldo como pagado, aparece acá.' : 'Los pedidos entregados con productos del catálogo aparecen acá hasta que se liquida su saldo.'}
               />
             ) : liquidado ? (
               <Pagos pagos={agruparPorPago(pedidos.data.datos)} quien={quien} />

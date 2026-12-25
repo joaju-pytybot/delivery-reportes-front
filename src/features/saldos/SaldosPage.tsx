@@ -24,7 +24,7 @@ export function SaldosPage() {
     <>
       <PageHeader
         title="Saldos de vendedores"
-        description="Por vendedor, sobre sus pedidos entregados: lo que hay que rendir menos lo que debe por productos del catálogo de la empresa."
+        description="Por vendedor, sobre sus pedidos entregados con productos del catálogo: lo que hay que rendir menos lo que debe por esos productos."
       />
       <div className="mb-5">
         <Tabs
@@ -60,7 +60,7 @@ export function SaldosPage() {
           {query.data.datos.length === 0 ? (
             <EmptyState
               title={liquidado ? 'Todavía no se liquidó ningún saldo' : 'No hay saldos pendientes'}
-              description={liquidado ? 'Cuando marques un saldo como pagado, aparece acá.' : 'Cuando se entregue un pedido, el saldo con su vendedor aparece acá.'}
+              description={liquidado ? 'Cuando marques un saldo como pagado, aparece acá.' : 'Cuando se entregue un pedido con productos del catálogo, el saldo con su vendedor aparece acá.'}
             />
           ) : (
             <TablaSaldos datos={query.data.datos} tab={tab} />

@@ -56,6 +56,7 @@ vendedores y deliverys desde `/registro`. Quedan pendientes hasta que el admin l
 | Variable | Default | Descripción |
 |---|---|---|
 | `VITE_API_URL` | `/api/v1` | URL base que usa el navegador. En producción: `https://delivery-reportes-api.onrender.com/api/v1`, y el origen del front debe estar en `CORS_ORIGINS` del backend. |
+| `VITE_ESTADISTICAS_DESDE` | vacío | Primer día que muestran las estadísticas al entrar (`AAAA-MM-DD`). Lo anterior se ve cambiando "Desde". Vacío: sin límite. |
 | `API_PROXY_TARGET` | `http://localhost:3000` | Solo desarrollo: a dónde reenvía el proxy de Vite las llamadas a `/api`. |
 
 ## Scripts

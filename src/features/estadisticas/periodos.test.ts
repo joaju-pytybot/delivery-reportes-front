@@ -10,6 +10,16 @@ describe('períodos de las estadísticas (CU-29)', () => {
     expect(rangoPorDefecto('mes', '2026-03-31')).toEqual({ desde: '2025-04-01', hasta: '2026-03-31' })
   })
 
+  it('no arranca antes de la fecha de inicio configurada', () => {
+    const rango = (agrupar: 'dia' | 'semana' | 'mes', hoy: string, inicio: string) => rangoPorDefecto(agrupar, hoy, inicio)
+    expect(rango('dia', '2026-12-31', '2026-12-28')).toEqual({ desde: '2026-12-28', hasta: '2026-12-31' })
+    expect(rango('semana', '2026-12-31', '2026-12-28')).toEqual({ desde: '2026-12-28', hasta: '2026-12-31' })
+    expect(rango('mes', '2026-12-31', '2026-12-28')).toEqual({ desde: '2026-12-28', hasta: '2026-12-31' })
+    // Cuando ya pasaron más de 30 días, vuelve a mandar lo reciente.
+    expect(rango('dia', '2027-03-01', '2026-12-28')).toEqual({ desde: '2027-01-31', hasta: '2027-03-01' })
+    expect(rango('dia', '2026-12-27', '2026-12-28')).toEqual({ desde: '2026-12-27', hasta: '2026-12-27' })
+  })
+
   it('nombra cada período', () => {
     const semana = { desde: '2026-12-21', hasta: '2026-12-27' }
     expect(etiquetaCorta(semana, 'semana')).toBe('21/12')

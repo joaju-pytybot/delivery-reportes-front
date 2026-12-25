@@ -1,3 +1,4 @@
+import { env } from '@/lib/env'
 import { inicioMes, toISODate } from '@/lib/format'
 import type { Agrupacion, PeriodoEstadisticas } from './api'
 
@@ -11,8 +12,18 @@ function sumarDias(date: string, dias: number) {
   return aISO(fecha)
 }
 
-/** Rango que se muestra al entrar: 30 días, 12 semanas o 12 meses, con el período en curso incluido. */
-export function rangoPorDefecto(agrupar: Agrupacion, hoy: string = toISODate()) {
+/**
+ * Rango que se muestra al entrar: el reciente, sin empezar antes de `inicio` (VITE_ESTADISTICAS_DESDE).
+ * Un `inicio` futuro deja solo hoy.
+ */
+export function rangoPorDefecto(agrupar: Agrupacion, hoy: string = toISODate(), inicio: string = env.VITE_ESTADISTICAS_DESDE) {
+  const { desde, hasta } = rangoReciente(agrupar, hoy)
+  if (inicio <= desde) return { desde, hasta }
+  return { desde: inicio < hasta ? inicio : hasta, hasta }
+}
+
+/** 30 días, 12 semanas o 12 meses, con el período en curso incluido. */
+function rangoReciente(agrupar: Agrupacion, hoy: string) {
   if (agrupar === 'dia') return { desde: sumarDias(hoy, -29), hasta: hoy }
   if (agrupar === 'semana') {
     const desdeLunes = (aFecha(hoy).getUTCDay() + 6) % 7
