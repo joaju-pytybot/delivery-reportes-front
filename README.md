@@ -117,8 +117,8 @@ src/
   una vista previa (`calcularMontos`, con pago directo y ganancia), pero **los importes los
   calcula siempre el backend**: nunca se envían.
 - **El envío se suma al precio:** el vendedor carga lo que vale el producto. El delivery cobra venta + delivery
-  y a rendir = venta. Los pedidos cargados cuando el precio incluía el envío conservan esa regla
-  (`envioAparte`, ver `cobraEnvioAparte` en `features/pedidos/cobro.ts`).
+  y a rendir = venta. Los pedidos cargados cuando el precio incluía el envío conservan esa regla, salvo que se
+  editen antes de que alguien los tome: ahí pasan a sumarlo (`envioAparte`, ver `cobraEnvioAparte` en `features/pedidos/cobro.ts`).
 - **Delivery tercerizado (CU-28):** el admin lo tilda en Deliverys y carga su tarifa por zona. Rinde todo lo que cobró y se le
   paga aparte (`pagoDelivery`, fijado al entregar). El precio de la zona no cambia y solo el admin ve estos datos.
 - **Pago directo al vendedor:** el delivery no cobra (`montoTotal = 0`) y a rendir = −delivery.

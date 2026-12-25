@@ -608,6 +608,60 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     expect(screen.getByRole('link', { name: 'Editar pedido' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Cancelar pedido' })).toBeInTheDocument()
   })
+
+  it('guarda el pedido aunque no haya cambios, sin mandar un body vacío', async () => {
+    const pedido = makePedido()
+    let body: unknown
+    server.use(
+      http.get(`${API}/pedidos/:id`, () => HttpResponse.json(pedido)),
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([makeZona()]))),
+      http.get(`${API}/productos`, () => HttpResponse.json(paginated([]))),
+      http.patch(`${API}/pedidos/:id`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(pedido)
+      }),
+    )
+    const { user, router } = renderApp(`/pedidos/${pedido._id}/editar`, { usuario: makeUsuario('VENDEDOR') })
+    await user.click(await screen.findByRole('button', { name: 'Guardar cambios' }))
+    expect(await screen.findByText('Cambios guardados.')).toBeInTheDocument()
+    expect(body).toEqual({ nombreCliente: pedido.nombreCliente })
+    expect(router.state.location.pathname).toBe(`/pedidos/${pedido._id}`)
+  })
+
+  it.each([
+    ['INICIADO', false],
+    ['ENTREGADO', true],
+  ] as const)('al editar un pedido viejo %s, el envío incluido en el precio se conserva: %s', async (estado, incluido) => {
+    // Se guardó cobrando 310.000: el precio ya incluía los 40.000 del envío.
+    const pedido = makePedido({ estado, montoTotal: 310000, montoARendir: 270000 })
+    server.use(
+      http.get(`${API}/pedidos/:id`, () => HttpResponse.json(pedido)),
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([makeZona()]))),
+    )
+    renderApp(`/admin/pedidos/${pedido._id}/editar`, { usuario: makeUsuario('ADMIN') })
+    await screen.findByRole('button', { name: 'Guardar cambios' })
+    expect(screen.queryAllByText(/Delivery \(incluido en el precio\)/).length > 0).toBe(incluido)
+    expect(screen.queryAllByText('350.000 Gs').length > 0).toBe(!incluido)
+  })
+
+  it('al editar, los campos obligatorios vacíos siguen sin poder guardarse', async () => {
+    const pedido = makePedido()
+    const patch = vi.fn()
+    server.use(
+      http.get(`${API}/pedidos/:id`, () => HttpResponse.json(pedido)),
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([makeZona()]))),
+      http.get(`${API}/productos`, () => HttpResponse.json(paginated([]))),
+      http.patch(`${API}/pedidos/:id`, () => {
+        patch()
+        return HttpResponse.json(pedido)
+      }),
+    )
+    const { user } = renderApp(`/pedidos/${pedido._id}/editar`, { usuario: makeUsuario('VENDEDOR') })
+    await user.clear(await screen.findByDisplayValue(pedido.nombreCliente))
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    expect(await screen.findByText('El nombre del cliente es obligatorio')).toBeInTheDocument()
+    expect(patch).not.toHaveBeenCalled()
+  })
 })
 
 describe('pantalla Deliverys (CU-14)', () => {

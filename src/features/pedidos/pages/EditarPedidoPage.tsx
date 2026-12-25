@@ -63,16 +63,15 @@ export function EditarPedidoPage({ basePath = '/pedidos' }: { basePath?: string 
           costoDelivery: pedido.costoDelivery,
           requiereTransportadora: pedido.zonaRequiereTransportadora,
         }}
-        envioAparte={cobraEnvioAparte(pedido)}
+        // Mientras nadie lo tomó, al guardar se suma el delivery aunque se haya cargado con el envío incluido en el precio.
+        envioAparte={pedido.estado === 'INICIADO' || cobraEnvioAparte(pedido)}
         submitLabel="Guardar cambios"
         onCancel={() => navigate(`${basePath}/${id}`)}
         onSubmit={async (values) => {
-          const payload = toUpdatePayload(values, original)
-          if (Object.keys(payload).length === 0) {
-            toast.info('No hay cambios para guardar.')
-            navigate(`${basePath}/${id}`)
-            return
-          }
+          const cambios = toUpdatePayload(values, original)
+          // Sin cambios también se guarda, para que la API recalcule los importes. Como rechaza un body
+          // vacío, se reenvía el nombre: no toca el cobro, la fecha ni los costos.
+          const payload = Object.keys(cambios).length > 0 ? cambios : { nombreCliente: values.nombreCliente }
           let actualizado
           try {
             actualizado = await actualizar.mutateAsync(payload)

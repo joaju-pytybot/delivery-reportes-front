@@ -46,7 +46,7 @@ export interface OpcionesAdmin {
 interface PedidoFormProps {
   defaultValues: PedidoFormValues
   zonaActual?: ZonaActual
-  /** false al editar un pedido cargado cuando el precio incluía el envío: conserva esa regla. */
+  /** false al editar un pedido ya tomado o cerrado que se cargó cuando el precio incluía el envío: conserva esa regla. */
   envioAparte?: boolean
   submitLabel: string
   onSubmit: (values: PedidoFormValues) => Promise<unknown>
