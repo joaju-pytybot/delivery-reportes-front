@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useSearchParams } from 'react-router'
 import { z } from 'zod'
-import { Button } from '@/components/ui/Button'
+import { Button, ButtonLink } from '@/components/ui/Button'
 import { Badge, Card, EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
 import { Dialog } from '@/components/ui/Dialog'
 import { Checkbox, Field, FormError, Input, Select } from '@/components/ui/Field'
@@ -160,6 +160,11 @@ export function UsuariosPage() {
                     {cuenta === 'PENDIENTE' && <Badge className="bg-naranja-50 text-naranja-700">Esperando aprobación</Badge>}
                     {cuenta === 'RECHAZADA' && <Badge className="bg-peligro-50 text-peligro">Rechazado</Badge>}
                     {cuenta === 'ACEPTADA' && !usuario.activo && <Badge className="bg-apagado-50 text-apagado">Inactivo</Badge>}
+                    {usuario.rol === 'VENDEDOR' && cuenta === 'ACEPTADA' && (
+                      <ButtonLink size="sm" variant="secondary" to={`/admin/usuarios/${usuario._id}`}>
+                        Ver detalle<span className="sr-only"> de {usuario.nombre}</span>
+                      </ButtonLink>
+                    )}
                     <Button size="sm" variant="secondary" onClick={() => setEditando(usuario)}>
                       Editar
                     </Button>
