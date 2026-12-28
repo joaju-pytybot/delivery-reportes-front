@@ -258,12 +258,12 @@ export function calcularMontos(
 
 /**
  * Ganancia del vendedor, solo si hay costos cargados: lo que le queda (lo que el cliente le
- * transfirió + a rendir) menos el costo de compra. Espejo de sellerProfit del backend.
+ * transfirió + a rendir) menos el costo de compra y el fulfillment. Espejo de sellerProfit del backend.
  */
 export function ganancia(
-  montos: { totalVenta: number; montoARendir: number; pagoDirectoVendedor?: boolean; montoTransferencia?: number },
+  montos: { totalVenta: number; montoARendir: number; pagoDirectoVendedor?: boolean; montoTransferencia?: number; costoFulfillment?: number },
   totalCosto: number | null | undefined,
 ) {
   if (totalCosto === null || totalCosto === undefined) return null
-  return transferido(montos) + montos.montoARendir - totalCosto
+  return transferido(montos) + montos.montoARendir - totalCosto - (montos.costoFulfillment ?? 0)
 }

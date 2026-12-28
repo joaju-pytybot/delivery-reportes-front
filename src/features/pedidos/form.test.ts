@@ -214,6 +214,7 @@ describe('calcularMontos', () => {
     // Venta 119.000 − costo 60.000: el delivery lo paga el cliente aparte.
     expect(ganancia(montos, montos.totalCosto)).toBe(59000)
     expect(ganancia(montos, null)).toBeNull()
+    expect(ganancia({ ...montos, costoFulfillment: 7500 }, montos.totalCosto)).toBe(51500)
   })
 
   it('la ganancia es la misma, haya cobrado el delivery o el vendedor', () => {

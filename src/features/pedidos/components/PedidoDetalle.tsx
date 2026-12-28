@@ -157,13 +157,14 @@ export function PedidoDetalle({
             {pedido.totalCosto !== null && pedido.totalCosto !== undefined && (
               <>
                 <Fila label="Costo de los productos" valor={formatGs(pedido.totalCosto)} />
+                {(pedido.costoFulfillment ?? 0) > 0 && <Fila label="Fulfillment" valor={formatGs(pedido.costoFulfillment ?? 0)} />}
                 <div className="flex justify-between gap-3">
                   <dt className="font-semibold text-exito">Ganancia</dt>
                   <dd className="font-extrabold text-exito">{formatGs(ganancia(pedido, pedido.totalCosto) ?? 0)}</dd>
                 </div>
               </>
             )}
-            {esAdmin && <GananciaEmpresa valor={pedido.gananciaEmpresa} />}
+            {esAdmin && <GananciaEmpresa pedido={pedido} />}
             {esAdmin && esEnvioTercerizado(pedido) && <EnvioTercerizado pedido={pedido} />}
           </dl>
         </CardSection>
@@ -260,15 +261,26 @@ function Hito({ label, valor, hecho, cancelado }: { label: string; valor: string
 }
 
 /**
- * Solo ADMIN: lo que gana la empresa con las líneas del catálogo general, fijado al vender. "—" si
- * ninguna tiene precio de compra (pedidos viejos o sin catálogo); puede ser negativa.
+ * Solo ADMIN: lo que gana la empresa con las líneas del catálogo general, fijado al vender, más el
+ * fulfillment (CU-31). Los productos dan "—" si ninguno tiene precio de compra (pedidos viejos o sin
+ * catálogo); pueden dar pérdida.
  */
-function GananciaEmpresa({ valor }: { valor: number | null | undefined }) {
-  const conValor = typeof valor === 'number'
+function GananciaEmpresa({ pedido }: { pedido: Pedido }) {
+  const productos = pedido.gananciaEmpresa ?? null
+  const fulfillment = pedido.costoFulfillment ?? 0
+  const total = productos === null && !fulfillment ? null : (productos ?? 0) + fulfillment
   return (
-    <div className="flex justify-between gap-3 border-t border-dashed border-linea pt-2.5">
-      <dt className="text-gris">Ganancia empresa</dt>
-      <dd className={conValor ? `font-semibold ${valor < 0 ? 'text-peligro' : 'text-azul-900'}` : 'text-gris'}>{conValor ? formatGs(valor) : '—'}</dd>
+    <div className="space-y-2.5 border-t border-dashed border-linea pt-2.5">
+      {fulfillment > 0 && (
+        <>
+          <Fila label="Margen de los productos" valor={productos === null ? '—' : formatGs(productos)} />
+          <Fila label="Fulfillment cobrado" valor={formatGs(fulfillment)} />
+        </>
+      )}
+      <div className="flex justify-between gap-3">
+        <dt className="text-gris">Ganancia empresa</dt>
+        <dd className={total === null ? 'text-gris' : `font-semibold ${total < 0 ? 'text-peligro' : 'text-azul-900'}`}>{total === null ? '—' : formatGs(total)}</dd>
+      </div>
     </div>
   )
 }

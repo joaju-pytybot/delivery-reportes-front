@@ -1,18 +1,23 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { Button, ButtonLink } from '@/components/ui/Button'
 import { Badge, Card, CardSection, ErrorState, PageHeader } from '@/components/ui/Card'
 import { cn } from '@/components/ui/cn'
+import { Dialog } from '@/components/ui/Dialog'
 import { Field, Input } from '@/components/ui/Field'
 import { Icon } from '@/components/ui/Icon'
+import { MoneyInput } from '@/components/ui/MoneyInput'
 import { PageLoader } from '@/components/ui/Spinner'
+import { useToast } from '@/components/ui/useToast'
 import { useResumenVendedor, type ResumenVendedor } from '@/features/pedidos/api'
 import { TelLink } from '@/features/pedidos/components/PedidoDetalle'
+import { useGuardarUsuario } from '@/features/usuarios/api'
 import { getErrorMessage } from '@/lib/api/client'
+import { formatGs } from '@/lib/format'
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/
 
-/** CU-30: cómo van los pedidos de un vendedor y cuántos entregados falta pagarle. Solo consulta: se paga en Saldos (CU-23). */
+/** CU-30: cómo van los pedidos de un vendedor y cuántos entregados falta pagarle (se paga en Saldos, CU-23). También se define su fulfillment (CU-31). */
 export function VendedorDetallePage() {
   const { vendedorId = '' } = useParams()
   const [params, setParams] = useSearchParams()
@@ -77,6 +82,7 @@ export function VendedorDetallePage() {
               <Contadores vendedorId={vendedorId} pedidos={query.data.pedidos} rango={rango} />
             </CardSection>
             <Pagos vendedorId={vendedorId} pagos={query.data.pagos} />
+            {query.data.fulfillment && <Fulfillment vendedor={query.data.vendedor} fulfillment={query.data.fulfillment} />}
           </div>
         </>
       )}
@@ -126,6 +132,90 @@ function Pagos({ vendedorId, pagos }: { vendedorId: string; pagos: ResumenVended
         {pagos.sinSaldo > 0 && <Contador label="Fuera de Saldos" valor={pagos.sinSaldo} nota="Sin productos del catálogo" />}
       </ul>
     </CardSection>
+  )
+}
+
+type DatosFulfillment = NonNullable<ResumenVendedor['fulfillment']>
+
+/** CU-31: lo que la empresa le cobra por cada pedido. Rige para los que se creen desde el cambio. */
+function Fulfillment({ vendedor, fulfillment }: { vendedor: ResumenVendedor['vendedor']; fulfillment: DatosFulfillment }) {
+  const [editando, setEditando] = useState(false)
+  const { porPedido, porDefecto, personalizado } = fulfillment
+  return (
+    <CardSection
+      title="Fulfillment por pedido"
+      action={
+        <Button size="sm" variant="secondary" aria-label="Cambiar el fulfillment" onClick={() => setEditando(true)}>
+          Cambiar
+        </Button>
+      }
+    >
+      <p className="tabular text-2xl font-extrabold text-azul-900">{formatGs(porPedido)}</p>
+      <p className="mt-1 text-sm text-gris">
+        {personalizado ? `Monto propio de este vendedor. El valor por defecto es ${formatGs(porDefecto)}.` : 'Es el valor por defecto.'} Se descuenta de su ganancia en cada pedido.
+      </p>
+      {editando && <FulfillmentDialog vendedor={vendedor} fulfillment={fulfillment} onClose={() => setEditando(false)} />}
+    </CardSection>
+  )
+}
+
+const FULFILLMENT_MAXIMO = 1_000_000_000
+
+function FulfillmentDialog({ vendedor, fulfillment, onClose }: { vendedor: ResumenVendedor['vendedor']; fulfillment: DatosFulfillment; onClose: () => void }) {
+  const toast = useToast()
+  const guardar = useGuardarUsuario()
+  const [monto, setMonto] = useState(fulfillment.porPedido)
+  const error = Number.isNaN(monto) ? 'Ingresá un monto (0 para no cobrarle)' : monto > FULFILLMENT_MAXIMO ? 'Máximo 1.000.000.000 Gs' : undefined
+
+  function enviar(costoFulfillment: number | null) {
+    guardar.mutate(
+      { id: vendedor._id, input: { costoFulfillment } },
+      {
+        onSuccess: () => {
+          toast.success(`A ${vendedor.nombre} se le cobran ${formatGs(costoFulfillment ?? fulfillment.porDefecto)} por cada pedido nuevo.`)
+          onClose()
+        },
+        onError: (causa) => toast.error(getErrorMessage(causa)),
+      },
+    )
+  }
+
+  return (
+    <Dialog
+      open
+      title={`Fulfillment de ${vendedor.nombre}`}
+      description="Rige para los pedidos que se creen desde ahora. Los que ya existen conservan su monto."
+      onClose={() => !guardar.isPending && onClose()}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={guardar.isPending}>
+            Volver
+          </Button>
+          <Button type="submit" form="fulfillment-form" loading={guardar.isPending} disabled={Boolean(error)}>
+            Guardar
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="fulfillment-form"
+        noValidate
+        className="space-y-3"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!error) enviar(monto)
+        }}
+      >
+        <Field label="Monto por pedido" hint="Poné 0 para no cobrarle." error={error} className="max-w-56">
+          {(a11y) => <MoneyInput {...a11y} value={monto} onChange={setMonto} />}
+        </Field>
+        {fulfillment.personalizado && (
+          <Button size="sm" variant="ghost" onClick={() => enviar(null)} disabled={guardar.isPending}>
+            Volver al valor por defecto ({formatGs(fulfillment.porDefecto)})
+          </Button>
+        )}
+      </form>
+    </Dialog>
   )
 }
 

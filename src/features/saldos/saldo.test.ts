@@ -7,6 +7,7 @@ describe('saldos (CU-23)', () => {
     expect(saldoPedido({ montoARendir: 75000, totalCostoCatalogo: 40000 })).toBe(35000)
     expect(saldoPedido({ montoARendir: -25000, totalCostoCatalogo: 40000 })).toBe(-65000)
     expect(saldoPedido({ montoARendir: 50000 })).toBe(50000)
+    expect(saldoPedido({ montoARendir: 99000, totalCostoCatalogo: 35000, costoFulfillment: 7500 })).toBe(56500)
   })
 
   it('lee el saldo según quién mira', () => {

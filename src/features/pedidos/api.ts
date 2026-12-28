@@ -62,6 +62,8 @@ type RangoFechas = Pick<PedidoFiltros, 'desde' | 'hasta'>
 
 export interface ResumenVendedor {
   vendedor: { _id: string; nombre: string; contacto: string; activo: boolean }
+  /** CU-31: lo que se le cobra por cada pedido nuevo. `personalizado`: un admin le puso su propio monto. No viene en APIs anteriores. */
+  fulfillment?: { porPedido: number; porDefecto: number; personalizado: boolean }
   /** Según las fechas elegidas (fecha del pedido). */
   pedidos: { creados: number; enCurso: number; entregados: number; cancelados: number }
   /** De todos sus entregados, sin importar las fechas. `sinSaldo`: los que no entran en Saldos (CU-23). */

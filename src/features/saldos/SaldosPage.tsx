@@ -24,7 +24,7 @@ export function SaldosPage() {
     <>
       <PageHeader
         title="Saldos de vendedores"
-        description="Por vendedor, sobre sus pedidos entregados con productos del catálogo: lo que hay que rendir menos lo que debe por esos productos."
+        description="Por vendedor, sobre sus pedidos entregados con productos del catálogo: lo que hay que rendir menos lo que debe por esos productos y el fulfillment."
       />
       <div className="mb-5">
         <Tabs
@@ -103,6 +103,8 @@ function TablaSaldos({ datos, tab }: { datos: SaldoVendedor[]; tab: Tab }) {
                 <dd className="text-right font-semibold">{formatGs(fila.montoARendir)}</dd>
                 <dt className="text-gris">Catálogo</dt>
                 <dd className="text-right font-semibold">{fila.costoCatalogo ? `− ${formatGs(fila.costoCatalogo)}` : '—'}</dd>
+                <dt className="text-gris">Fulfillment</dt>
+                <dd className="text-right font-semibold">{fila.fulfillment ? `− ${formatGs(fila.fulfillment)}` : '—'}</dd>
               </dl>
             </Link>
           </li>
@@ -119,6 +121,7 @@ function TablaSaldos({ datos, tab }: { datos: SaldoVendedor[]; tab: Tab }) {
               <th scope="col" className="px-4 py-3 text-right">Delivery</th>
               <th scope="col" className="px-4 py-3 text-right">A rendir</th>
               <th scope="col" className="px-4 py-3 text-right">Catálogo</th>
+              <th scope="col" className="px-4 py-3 text-right">Fulfillment</th>
               <th scope="col" className="px-4 py-3 text-right">Saldo</th>
             </tr>
           </thead>
@@ -135,6 +138,7 @@ function TablaSaldos({ datos, tab }: { datos: SaldoVendedor[]; tab: Tab }) {
                 <td className="px-4 py-3 text-right">{formatGs(fila.delivery)}</td>
                 <td className="px-4 py-3 text-right">{formatGs(fila.montoARendir)}</td>
                 <td className="px-4 py-3 text-right">{fila.costoCatalogo ? `− ${formatGs(fila.costoCatalogo)}` : '—'}</td>
+                <td className="px-4 py-3 text-right">{fila.fulfillment ? `− ${formatGs(fila.fulfillment)}` : '—'}</td>
                 <td className="px-4 py-3 text-right">
                   <SaldoMonto saldo={fila.saldo} className="block" />
                   <span className="text-xs text-gris">{sentidoSaldo(fila.saldo, 'admin')}</span>
@@ -146,7 +150,7 @@ function TablaSaldos({ datos, tab }: { datos: SaldoVendedor[]; tab: Tab }) {
       </Card>
       <p className="flex items-center gap-1.5 text-xs text-gris">
         <Icon name="alert" className="size-3.5 shrink-0" />
-        Saldo = a rendir − catálogo. No espera a que el delivery rinda el efectivo.
+        Saldo = a rendir − catálogo − fulfillment. No espera a que el delivery rinda el efectivo.
       </p>
     </>
   )
