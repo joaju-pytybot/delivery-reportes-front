@@ -61,7 +61,7 @@ export function SaldoVendedorPage({ vendedorId, quien, volver }: Props) {
         description={
           esAdmin
             ? 'Pedidos entregados de este vendedor con productos del catálogo. Marcá el saldo como pagado cuando se lo pagues (o te pague) fuera del sistema.'
-            : 'Lo que la empresa te debe (o vos le debés) por tus pedidos entregados con productos del catálogo: lo que hay que rendir menos esos productos.'
+            : 'Lo que la empresa te debe (o vos le debés) por tus pedidos entregados con productos del catálogo: lo que hay que rendir menos esos productos y el fulfillment.'
         }
       />
       <div className="mb-5">
@@ -129,6 +129,7 @@ function ResumenSaldo({ fila, hasta, quien, nombre, vendedorId }: { fila?: Saldo
         <Fila label="Delivery" valor={`− ${formatGs(fila?.delivery ?? 0)}`} />
         <Fila label="A rendir" valor={formatGs(fila?.montoARendir ?? 0)} fuerte />
         <Fila label="Productos del catálogo" valor={fila?.costoCatalogo ? `− ${formatGs(fila.costoCatalogo)}` : '—'} />
+        <Fila label="Fulfillment" valor={fila?.fulfillment ? `− ${formatGs(fila.fulfillment)}` : '—'} />
       </dl>
       {quien === 'admin' && pendiente && fila && fila.pedidos > 0 && (
         <div className="border-t border-linea px-5 py-4">
@@ -360,6 +361,7 @@ function PedidoSaldoFila({
         <p className="tabular text-xs text-gris">
           Entregado {formatFecha(pedido.entregadoAt)} · a rendir {formatGs(pedido.montoARendir)}
           {pedido.totalCostoCatalogo ? ` · catálogo − ${formatGs(pedido.totalCostoCatalogo)}` : ''}
+          {pedido.costoFulfillment ? ` · fulfillment − ${formatGs(pedido.costoFulfillment)}` : ''}
         </p>
       </div>
       <div className="shrink-0 text-right">

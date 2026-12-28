@@ -14,7 +14,9 @@ export interface SaldoVendedor {
   montoARendir: number
   /** Lo que el vendedor le debe a la empresa por productos del catálogo general. */
   costoCatalogo: number
-  /** montoARendir − costoCatalogo. Positivo: la empresa le debe; negativo: el vendedor le debe a la empresa. */
+  /** Lo que la empresa le cobra por esos pedidos (CU-31). No viene en APIs anteriores. */
+  fulfillment?: number
+  /** montoARendir − costoCatalogo − fulfillment. Positivo: la empresa le debe; negativo: el vendedor le debe a la empresa. */
   saldo: number
 }
 

@@ -48,6 +48,8 @@ interface PedidoFormProps {
   zonaActual?: ZonaActual
   /** false al editar un pedido ya tomado o cerrado que se cargó cuando el precio incluía el envío: conserva esa regla. */
   envioAparte?: boolean
+  /** Al editar, lo que el pedido ya tiene fijado. Al crear se toma del vendedor (CU-31). */
+  costoFulfillment?: number
   submitLabel: string
   onSubmit: (values: PedidoFormValues) => Promise<unknown>
   onCancel: () => void
@@ -67,7 +69,7 @@ const erroresDeCampo: Array<[RegExp, 'vendedorId' | 'repartidorId']> = [
 const buscarZona = (zonaId: string, opciones: ZonaActual[], zonaActual?: ZonaActual) =>
   zonaActual && zonaId === zonaActual.id ? zonaActual : opciones.find((opcion) => opcion.id === zonaId)
 
-export function PedidoForm({ defaultValues, zonaActual, envioAparte = true, submitLabel, onSubmit, onCancel, emptyZonas, admin, catalogoInicial }: PedidoFormProps) {
+export function PedidoForm({ defaultValues, zonaActual, envioAparte = true, costoFulfillment, submitLabel, onSubmit, onCancel, emptyZonas, admin, catalogoInicial }: PedidoFormProps) {
   const zonas = useZonasActivas()
   const usuario = useUsuario()
   const [formError, setFormError] = useState<string | null>(null)
@@ -79,6 +81,9 @@ export function PedidoForm({ defaultValues, zonaActual, envioAparte = true, subm
     repartidorDefaultId: zona.repartidorDefaultId ?? null,
   }))
   const costoDelivery = (zonaId: string) => buscarZona(zonaId, opciones, zonaActual)?.costoDelivery
+  /** Un pedido que el admin carga a su nombre no paga: `vendedorId` vacío. */
+  const fulfillmentDe = (vendedorId: string | undefined) =>
+    costoFulfillment ?? (admin ? admin.vendedores.find((vendedor) => vendedor._id === vendedorId) : usuario)?.costoFulfillment ?? 0
   const {
     register,
     control,
@@ -186,7 +191,7 @@ export function PedidoForm({ defaultValues, zonaActual, envioAparte = true, subm
       </div>
 
       <div className="space-y-3 lg:sticky lg:top-24">
-        <ResumenMontos control={control} opciones={opciones} zonaActual={zonaActual} envioAparte={envioAparte} />
+        <ResumenMontos control={control} opciones={opciones} zonaActual={zonaActual} envioAparte={envioAparte} fulfillmentDe={fulfillmentDe} />
         <Button type="submit" block size="lg" loading={isSubmitting}>
           {submitLabel}
         </Button>
@@ -462,11 +467,23 @@ function CobroField({
   )
 }
 
-function ResumenMontos({ control, opciones, zonaActual, envioAparte }: { control: Control<PedidoFormValues>; opciones: ZonaActual[]; zonaActual?: ZonaActual; envioAparte: boolean }) {
-  const [productos, zonaId, metodo, transferencia] = useWatch({ control, name: ['productos', 'zonaId', 'metodoCobro', 'montoTransferencia'] })
+interface ResumenMontosProps {
+  control: Control<PedidoFormValues>
+  opciones: ZonaActual[]
+  zonaActual?: ZonaActual
+  envioAparte: boolean
+  fulfillmentDe: (vendedorId: string | undefined) => number
+}
+
+function ResumenMontos({ control, opciones, zonaActual, envioAparte, fulfillmentDe }: ResumenMontosProps) {
+  const [productos, zonaId, metodo, transferencia, vendedorId] = useWatch({
+    control,
+    name: ['productos', 'zonaId', 'metodoCobro', 'montoTransferencia', 'vendedorId'],
+  })
   const zona = buscarZona(zonaId, opciones, zonaActual)
   const montos = calcularMontos(productos ?? [], zona?.costoDelivery ?? 0, metodo, transferencia, envioAparte)
-  const gananciaVendedor = ganancia(montos, montos.totalCosto)
+  const costoFulfillment = fulfillmentDe(vendedorId)
+  const gananciaVendedor = ganancia({ ...montos, costoFulfillment }, montos.totalCosto)
 
   return (
     <Card className="overflow-hidden">
@@ -504,6 +521,12 @@ function ResumenMontos({ control, opciones, zonaActual, envioAparte }: { control
               <dt className="text-gris">Costo de los productos</dt>
               <dd className="font-semibold">{formatGs(montos.totalCosto)}</dd>
             </div>
+            {costoFulfillment > 0 && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-gris">Fulfillment</dt>
+                <dd className="font-semibold">{formatGs(costoFulfillment)}</dd>
+              </div>
+            )}
             <div className="flex justify-between gap-3">
               <dt className="font-semibold text-exito">Ganancia</dt>
               <dd className="font-extrabold text-exito">{formatGs(gananciaVendedor)}</dd>

@@ -1,8 +1,8 @@
 import type { Pedido } from '@/features/pedidos/types'
 
-/** Saldo de un pedido entregado: lo que hay que rendir menos lo que se le debe a la empresa por el catálogo. */
-export function saldoPedido(pedido: Pick<Pedido, 'montoARendir' | 'totalCostoCatalogo'>) {
-  return pedido.montoARendir - (pedido.totalCostoCatalogo ?? 0)
+/** Saldo de un pedido entregado: lo que hay que rendir menos lo que se le debe a la empresa por el catálogo y el fulfillment. */
+export function saldoPedido(pedido: Pick<Pedido, 'montoARendir' | 'totalCostoCatalogo' | 'costoFulfillment'>) {
+  return pedido.montoARendir - (pedido.totalCostoCatalogo ?? 0) - (pedido.costoFulfillment ?? 0)
 }
 
 export const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`

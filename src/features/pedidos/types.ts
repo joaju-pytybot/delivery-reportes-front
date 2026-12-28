@@ -150,6 +150,8 @@ export interface Pedido {
   totalCosto?: number | null
   /** Parte de totalCosto que se le debe a la empresa por el catálogo general. No viene para el delivery. */
   totalCostoCatalogo?: number
+  /** CU-31: lo que la empresa le cobra al vendedor por el pedido, fijado al crearlo. Ausente en los anteriores (no pagan) y para el delivery. */
+  costoFulfillment?: number
   /** Solo ADMIN: Σ cantidad × (costoUnitario − costoCompraUnitario) del catálogo general; null sin precio de compra. Puede ser negativa. */
   gananciaEmpresa?: number | null
   /** El cliente le pagó todo al vendedor (CU-11): el delivery no cobra. */

@@ -45,11 +45,29 @@ export const pedidosApi = {
   transicion: (id: string, accion: Transicion, body?: TransicionBody) => apiFetch<Pedido>(`/pedidos/${id}/${accion}`, { method: 'POST', body }),
   /** CU-12: asignar, cambiar o liberar (`null`) el delivery. Solo ADMIN. */
   resumenDeliverys: () => apiFetch<ResumenDeliverys>('/pedidos/resumen-deliverys'),
+  /** CU-30: pedidos de un vendedor por estado y cuántos entregados se le pagaron. Solo ADMIN. */
+  resumenVendedor: (id: string, { desde, hasta }: RangoFechas) =>
+    apiFetch<ResumenVendedor>(`/pedidos/resumen-vendedor/${id}`, {
+      query: { desde: desde ? inicioDiaISO(desde) : undefined, hasta: hasta ? finDiaExclusivoISO(hasta) : undefined },
+    }),
   rendicion: (body: RendicionBody) => apiFetch<{ actualizados: number }>('/pedidos/rendicion', { method: 'POST', body }),
   /** CU-28: registrar (o deshacer) el pago del envío a los deliverys tercerizados. Solo ADMIN. */
   pagoDelivery: (body: PagoDeliveryBody) => apiFetch<{ actualizados: number }>('/pedidos/pago-delivery', { method: 'POST', body }),
   asignar: (id: string, repartidorId: string | null) => apiFetch<Pedido>(`/pedidos/${id}/asignar`, { method: 'POST', body: { repartidorId } }),
   cambiarEstado: (id: string, body: CambioEstadoBody) => apiFetch<Pedido>(`/pedidos/${id}/estado`, { method: 'POST', body }),
+}
+
+/** Días calendario (YYYY-MM-DD), los dos incluidos. */
+type RangoFechas = Pick<PedidoFiltros, 'desde' | 'hasta'>
+
+export interface ResumenVendedor {
+  vendedor: { _id: string; nombre: string; contacto: string; activo: boolean }
+  /** CU-31: lo que se le cobra por cada pedido nuevo. `personalizado`: un admin le puso su propio monto. No viene en APIs anteriores. */
+  fulfillment?: { porPedido: number; porDefecto: number; personalizado: boolean }
+  /** Según las fechas elegidas (fecha del pedido). */
+  pedidos: { creados: number; enCurso: number; entregados: number; cancelados: number }
+  /** De todos sus entregados, sin importar las fechas. `sinSaldo`: los que no entran en Saldos (CU-23). */
+  pagos: { entregados: number; pagados: number; porPagar: number; sinSaldo: number }
 }
 
 /** Carga en curso (Asignado + Tomado) por delivery y por zona (CU-14). */
@@ -116,6 +134,16 @@ export function usePedidos(filtros: PedidoFiltros, options: { refetchInterval?: 
 /** CU-14 (solo ADMIN). Comparte el prefijo 'pedidos': se invalida con cada cambio de pedido. */
 export function useResumenDeliverys() {
   return useQuery({ queryKey: ['pedidos', 'resumen-deliverys'], queryFn: pedidosApi.resumenDeliverys })
+}
+
+/** CU-30 (solo ADMIN). También se refresca con cada cambio de pedido o de pago. */
+export function useResumenVendedor(id: string, rango: RangoFechas) {
+  return useQuery({
+    queryKey: ['pedidos', 'resumen-vendedor', id, rango],
+    queryFn: () => pedidosApi.resumenVendedor(id, rango),
+    // Al cambiar las fechas quedan los números anteriores; los de otro vendedor, no.
+    placeholderData: (previo) => (previo?.vendedor._id === id ? previo : undefined),
+  })
 }
 
 export function usePedido(id: string) {

@@ -20,6 +20,8 @@ export interface Usuario {
   estadoCuenta?: EstadoCuenta
   /** Solo deliverys (CU-28): cobra por envío la tarifa de la zona en vez de un salario. No viene en APIs anteriores. */
   tercerizado?: boolean
+  /** Solo vendedores (CU-31): lo que la empresa le cobra por cada pedido nuevo. No viene en APIs anteriores. */
+  costoFulfillment?: number
   createdAt: string
   updatedAt: string
 }

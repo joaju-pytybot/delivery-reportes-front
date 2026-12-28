@@ -65,6 +65,7 @@ export function EditarPedidoPage({ basePath = '/pedidos' }: { basePath?: string 
         }}
         // Mientras nadie lo tomó, al guardar se suma el delivery aunque se haya cargado con el envío incluido en el precio.
         envioAparte={pedido.estado === 'INICIADO' || cobraEnvioAparte(pedido)}
+        costoFulfillment={pedido.costoFulfillment ?? 0}
         submitLabel="Guardar cambios"
         onCancel={() => navigate(`${basePath}/${id}`)}
         onSubmit={async (values) => {
