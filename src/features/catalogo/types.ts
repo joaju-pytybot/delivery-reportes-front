@@ -25,14 +25,16 @@ export interface FotoProducto {
 
 export interface ProductoGeneral {
   _id: string
-  /** null = la empresa (por ahora siempre). */
+  /** Quién lo cargó (CU-32); null = la empresa. */
   proveedorId: string | null
+  /** null = la empresa. No viene en APIs anteriores. */
+  proveedorNombre?: string | null
   nombre: string
   descripcion: string
-  /** Lo que le cuesta a la empresa. Solo llega al ADMIN; null en productos cargados antes de existir. */
+  /** Lo que le cuesta a la empresa. Solo llega al ADMIN y al proveedor que lo cargó; null en productos cargados antes de existir. */
   precioCompra?: number | null
-  /** Lo que paga el vendedor por unidad (su costo). */
-  precioProveedor: number
+  /** Lo que paga el vendedor por unidad (su costo). null: lo cargó un proveedor y espera que el admin lo ponga; no está a la venta. */
+  precioProveedor: number | null
   /** Precio de venta sugerido al cliente; solo referencia. null en productos viejos. */
   precioSugerido: number | null
   /** El vendedor recibe solo las activas; el admin, todas. */
@@ -52,22 +54,30 @@ export interface CrearProductoGeneral {
   nombre: string
   descripcion?: string
   precioCompra: number
-  precioProveedor: number
+  /** El proveedor no lo manda: lo pone el admin. */
+  precioProveedor?: number
   precioSugerido: number
   variantes?: Array<{ nombre: string; stock: number }>
   stock?: number
 }
 
 /** Body de PATCH /catalogo/:id: variantes y stock tienen sus propios endpoints. */
-export type EditarProductoGeneral = Partial<Pick<ProductoGeneral, 'nombre' | 'descripcion' | 'precioProveedor' | 'activo'>> & {
+export type EditarProductoGeneral = Partial<Pick<ProductoGeneral, 'nombre' | 'descripcion' | 'activo'>> & {
+  precioProveedor?: number
   precioCompra?: number
   precioSugerido?: number
 }
 
 export interface CatalogoFiltros {
   q?: string
-  /** Solo tiene efecto para el ADMIN. */
+  /** Id de quien lo cargó, o 'empresa'. */
+  proveedorId?: string
+  /** Proveedor: los suyos, en cualquier estado. */
+  mios?: true
+  /** Solo tienen efecto para el ADMIN y con `mios`: el vendedor recibe siempre lo que está a la venta. */
   activo?: boolean
+  /** true: sin precio a vendedores todavía. */
+  pendiente?: boolean
   pagina?: number
   limite?: number
 }
@@ -78,10 +88,10 @@ export const MAX_VARIANTES = 100
 export const MAX_STOCK = 1_000_000
 
 /**
- * CU-27. COMPRA suma stock e inversión; INICIAL es lo comprado antes de que existiera este registro;
+ * CU-27. COMPRA suma stock e inversión; INGRESO, solo stock: lo dejó un proveedor en consignación (CU-32); INICIAL es lo comprado antes de que existiera este registro;
  * PERDIDA saca stock pero la plata sigue invertida; CORRECCION saca unidades que nunca se compraron.
  */
-export type TipoMovimiento = 'COMPRA' | 'INICIAL' | 'PERDIDA' | 'CORRECCION'
+export type TipoMovimiento = 'COMPRA' | 'INGRESO' | 'INICIAL' | 'PERDIDA' | 'CORRECCION'
 export type MotivoBaja = Extract<TipoMovimiento, 'PERDIDA' | 'CORRECCION'>
 
 export interface Movimiento {
@@ -102,6 +112,8 @@ export interface Movimiento {
 
 /** GET /catalogo/:id/rentabilidad (solo ADMIN). Los ingresos son lo que pagan los vendedores por lo entregado. */
 export interface Rentabilidad {
+  /** Producto de un proveedor (CU-32): la empresa no invierte y el resultado es su ganancia. No viene en APIs anteriores. */
+  consignacion?: boolean
   inversion: number
   unidadesCompradas: number
   unidadesPerdidas: number
@@ -118,7 +130,8 @@ export interface Rentabilidad {
 
 export interface CompraInput {
   unidades: number
-  costoUnitario: number
+  /** Los productos de un proveedor no lo llevan: su stock no es una compra. */
+  costoUnitario?: number
   fecha?: string
   nota?: string
 }

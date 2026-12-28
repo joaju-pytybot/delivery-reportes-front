@@ -8,7 +8,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { useCatalogo, useProductoGeneral } from '@/features/catalogo/api'
 import { FotoPortada } from '@/features/catalogo/components/FotoPortada'
 import { FotoVariante } from '@/features/catalogo/components/FotoVariante'
-import { formatPrecio } from '@/features/catalogo/form'
+import { creadorDe, esperaPrecio, formatPrecio } from '@/features/catalogo/form'
 import { algunaConFoto } from '@/features/catalogo/fotos'
 import { VARIANTE_UNICA, type ProductoGeneral, type Variante } from '@/features/catalogo/types'
 import { getErrorMessage } from '@/lib/api/client'
@@ -37,7 +37,7 @@ export function CatalogoPicker({ productoInicialId, etiquetaCosto = 'Tu costo', 
 function ElegirProducto({ etiquetaCosto, onElegir, onClose }: { etiquetaCosto: string; onElegir: (producto: ProductoGeneral) => void; onClose: () => void }) {
   const [busqueda, setBusqueda] = useState('')
   const q = useDebounced(busqueda.trim(), 250)
-  const query = useCatalogo({ q: q || undefined, activo: true, limite: 20 })
+  const query = useCatalogo({ q: q || undefined, activo: true, pendiente: false, limite: 20 })
 
   return (
     <Dialog
@@ -81,6 +81,7 @@ function ElegirProducto({ etiquetaCosto, onElegir, onClose }: { etiquetaCosto: s
                       <span className="tabular block text-xs text-gris">
                         {etiquetaCosto} {formatPrecio(producto.precioProveedor)} · Sugerido {formatPrecio(producto.precioSugerido)}
                       </span>
+                      <span className="block truncate text-xs text-gris">Cargado por {creadorDe(producto)}</span>
                     </span>
                     <span className={cn('tabular shrink-0 text-xs font-semibold', agotado ? 'text-peligro' : 'text-gris')}>
                       {agotado ? 'Sin stock' : `${formatNumero(producto.stockTotal)} en stock`}
@@ -111,7 +112,8 @@ function ElegirVariante({
 }) {
   const query = useProductoGeneral(productoId)
   const producto = query.data
-  const disponibles = producto?.variantes.filter((variante) => variante.activo && variante.stock > 0) ?? []
+  const sinPrecio = producto !== undefined && esperaPrecio(producto)
+  const disponibles = (sinPrecio ? [] : producto?.variantes)?.filter((variante) => variante.activo && variante.stock > 0) ?? []
   const [varianteId, setVarianteId] = useState('')
   const [cantidad, setCantidad] = useState('1')
   // Si hay una sola variante con stock (p. ej. "Único"), queda elegida.
@@ -130,7 +132,7 @@ function ElegirVariante({
     <Dialog
       open
       title={producto ? `Agregar ${producto.nombre}` : 'Agregar del catálogo'}
-      description={producto ? `${etiquetaCosto} ${formatPrecio(producto.precioProveedor)} · Precio sugerido ${formatPrecio(producto.precioSugerido)}` : undefined}
+      description={producto ? `${etiquetaCosto} ${formatPrecio(producto.precioProveedor)} · Precio sugerido ${formatPrecio(producto.precioSugerido)} · Cargado por ${creadorDe(producto)}` : undefined}
       onClose={onClose}
       footer={
         <>
@@ -143,7 +145,7 @@ function ElegirVariante({
               'Volver'
             )}
           </Button>
-          <Button disabled={!producto || !elegida || Boolean(errorCantidad)} onClick={() => producto && elegida && onElegir(producto, elegida, unidades)}>
+          <Button disabled={!producto || sinPrecio || !elegida || Boolean(errorCantidad)} onClick={() => producto && elegida && onElegir(producto, elegida, unidades)}>
             Agregar al pedido
           </Button>
         </>
@@ -157,7 +159,7 @@ function ElegirVariante({
         <p className="text-sm text-peligro">{query.isError ? getErrorMessage(query.error) : 'Producto no encontrado.'}</p>
       ) : (
         <div className="space-y-4">
-          {disponibles.length === 0 && <p className="rounded-xl bg-peligro-50 px-3 py-2 text-sm text-peligro">Este producto no tiene stock.</p>}
+          {disponibles.length === 0 && <p className="rounded-xl bg-peligro-50 px-3 py-2 text-sm text-peligro">{sinPrecio ? 'Este producto todavía no está a la venta.' : 'Este producto no tiene stock.'}</p>}
           {!soloUnica && (
             <fieldset>
               <legend className="mb-2 text-sm font-semibold text-tinta">Variante</legend>

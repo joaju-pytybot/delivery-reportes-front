@@ -11,22 +11,24 @@ import { getErrorMessage } from '@/lib/api/client'
 import { formatNumero } from '@/lib/format'
 import { useDebounced } from '@/lib/useDebounced'
 import { useCatalogo } from '../api'
+import { FiltroCreador } from '../components/FiltroCreador'
 import { FotoPortada } from '../components/FotoPortada'
-import { formatPrecio } from '../form'
+import { creadorDe, formatPrecio } from '../form'
 import { VARIANTE_UNICA, type ProductoGeneral } from '../types'
 
 /** CU-21: el vendedor ve qué puede vender, a qué costo y con cuánto stock (nunca el precio de compra). */
 export function CatalogoVendedorPage() {
   const [busqueda, setBusqueda] = useState('')
+  const [creador, setCreador] = useState('')
   const [pagina, setPagina] = useState(1)
   const q = useDebounced(busqueda.trim())
-  const query = useCatalogo({ q: q || undefined, pagina, limite: 24 })
+  const query = useCatalogo({ q: q || undefined, proveedorId: creador || undefined, pagina, limite: 24 })
 
   return (
     <>
       <PageHeader title="Catálogo" description="Productos de la empresa que podés vender. Tu costo es lo que le pagás a la empresa; el precio al cliente lo ponés vos." />
 
-      <Card className="mb-5 p-4">
+      <Card className="mb-5 grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_220px]">
         <Field label="Buscar">
           {(a11y) => (
             <Input
@@ -41,6 +43,13 @@ export function CatalogoVendedorPage() {
             />
           )}
         </Field>
+        <FiltroCreador
+          value={creador}
+          onChange={(value) => {
+            setCreador(value)
+            setPagina(1)
+          }}
+        />
       </Card>
 
       {query.isPending ? (
@@ -49,8 +58,8 @@ export function CatalogoVendedorPage() {
         <ErrorState message={getErrorMessage(query.error)} onRetry={() => query.refetch()} />
       ) : query.data.total === 0 ? (
         <EmptyState
-          title={q ? 'Ningún producto coincide' : 'Todavía no hay productos en el catálogo'}
-          description={q ? undefined : 'Cuando la empresa cargue productos, los vas a ver acá.'}
+          title={q || creador ? 'Ningún producto coincide' : 'Todavía no hay productos en el catálogo'}
+          description={q || creador ? undefined : 'Cuando la empresa cargue productos, los vas a ver acá.'}
         />
       ) : (
         <>
@@ -82,6 +91,7 @@ function TarjetaProducto({ producto }: { producto: ProductoGeneral }) {
             </Link>
             {agotado && <Badge className="shrink-0 bg-peligro-50 text-peligro">Sin stock</Badge>}
           </h2>
+          <p className="text-xs text-gris">Cargado por {creadorDe(producto)}</p>
           {producto.descripcion && <p className="line-clamp-2 text-sm text-gris">{producto.descripcion}</p>}
         </div>
         <dl className="tabular grid grid-cols-2 gap-2 rounded-xl bg-crema/60 px-3 py-2 text-sm">

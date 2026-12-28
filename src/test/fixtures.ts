@@ -91,6 +91,7 @@ export function makeProductoGeneral(overrides: Partial<ProductoGeneral> = {}): P
   return {
     _id: '6767d000c2b4e8a1d4f00001',
     proveedorId: null,
+    proveedorNombre: null,
     nombre: 'Remera',
     descripcion: 'Algodón',
     precioCompra: 25000,

@@ -7,7 +7,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { getErrorMessage } from '@/lib/api/client'
 import { formatGs, formatNumero } from '@/lib/format'
 import { useRentabilidad } from '../api'
-import { margenEmpresa } from '../form'
+import { enConsignacion, margenEmpresa } from '../form'
 import { recuperacion } from '../rentabilidad'
 import type { ProductoGeneral, Rentabilidad } from '../types'
 import { InversionInicialDialog } from './ComprasDialogs'
@@ -27,6 +27,8 @@ export function RentabilidadAdmin({ producto }: { producto: ProductoGeneral }) {
         </div>
       ) : query.isError ? (
         <ErrorState message={getErrorMessage(query.error)} onRetry={() => query.refetch()} />
+      ) : enConsignacion(producto) ? (
+        <DatosConsignacion producto={producto} datos={query.data} />
       ) : (
         <div className="space-y-5">
           {query.data.inicialPendiente ? (
@@ -46,6 +48,34 @@ export function RentabilidadAdmin({ producto }: { producto: ProductoGeneral }) {
       )}
       {cargando && <InversionInicialDialog producto={producto} sugerido={query.data?.inicialSugerido} onClose={() => setCargando(false)} />}
     </CardSection>
+  )
+}
+
+/** Producto de un proveedor (CU-32): sin inversión, lo vendido se reparte entre el proveedor y la empresa. */
+function DatosConsignacion({ producto, datos: { entregado, enCurso } }: { producto: ProductoGeneral; datos: Rentabilidad }) {
+  const margen = margenEmpresa(producto)
+  return (
+    <div className="space-y-5">
+      <p className="text-sm text-gris">Está en consignación: la empresa no invirtió en este stock y le corresponde al proveedor solo lo que se vende.</p>
+      <DataList
+        items={[
+          { label: 'Ingresos por ventas', value: formatGs(entregado.ingresos) },
+          { label: 'Corresponde al proveedor', value: formatGs(entregado.ingresos - entregado.ganancia) },
+          { label: 'Ganancia por unidad', value: margen === null ? '—' : formatGs(margen) },
+          { label: 'Ganancia de la empresa', value: <span className={cn('font-semibold', entregado.ganancia < 0 ? 'text-peligro' : 'text-exito')}>{formatGs(entregado.ganancia)}</span> },
+          {
+            label: 'Unidades vendidas',
+            value: (
+              <>
+                {formatNumero(entregado.unidades)}
+                {enCurso.unidades > 0 && <span className="block text-xs text-gris">{formatNumero(enCurso.unidades)} más en pedidos en curso ({formatGs(enCurso.ingresos)})</span>}
+              </>
+            ),
+          },
+        ]}
+      />
+      <p className="text-xs text-gris">Cuenta los pedidos entregados. No registra lo que ya se le pagó al proveedor.</p>
+    </div>
   )
 }
 

@@ -10,10 +10,12 @@ import { applyApiErrors } from '@/lib/api/errors'
 import { formatGs } from '@/lib/format'
 import {
   CAMPOS_PRODUCTO_GENERAL,
+  enConsignacion,
   gananciaVendedor,
   margenEmpresa,
   productoGeneralDefaults,
   productoGeneralSchema,
+  productoPropioSchema,
   type ProductoGeneralValues,
 } from '../form'
 import { MAX_VARIANTES, type ProductoGeneral } from '../types'
@@ -23,6 +25,8 @@ interface Props {
   producto?: ProductoGeneral
   /** Con compras registradas, el precio de compra sale de ellas (CU-27). */
   precioCompraFijo?: boolean
+  /** Lo carga un proveedor (CU-32): pone su precio, no el precio a vendedores. */
+  propio?: boolean
   formId: string
   onSubmit: (values: ProductoGeneralValues) => Promise<unknown>
   /** Botones; en un diálogo van en el footer usando `form={formId}`. */
@@ -35,8 +39,20 @@ const precioCampos = [
   { name: 'precioSugerido', label: 'Precio sugerido', hint: 'Referencia de venta al cliente; el vendedor puede cobrar otro.' },
 ] as const
 
-/** CU-19: alta y edición de un producto del catálogo general (solo ADMIN). */
-export function ProductoGeneralForm({ producto, precioCompraFijo, formId, onSubmit, footer }: Props) {
+/** El admin, en un producto de un proveedor. */
+const precioCamposConsignacion = [
+  { name: 'precioCompra', label: 'Precio del proveedor', hint: 'Lo que cobra el proveedor por cada unidad vendida.' },
+  precioCampos[1],
+  precioCampos[2],
+] as const
+
+const precioCamposPropios = [
+  { name: 'precioCompra', label: 'Tu precio', hint: 'Lo que le cobrás a la empresa por unidad.' },
+  { name: 'precioSugerido', label: 'Precio sugerido', hint: 'Referencia de venta al cliente final.' },
+] as const
+
+/** CU-19 y CU-32: alta y edición de un producto del catálogo general (ADMIN o el proveedor que lo carga). */
+export function ProductoGeneralForm({ producto, precioCompraFijo, propio = false, formId, onSubmit, footer }: Props) {
   const [formError, setFormError] = useState<string | null>(null)
   const {
     register,
@@ -44,7 +60,7 @@ export function ProductoGeneralForm({ producto, precioCompraFijo, formId, onSubm
     handleSubmit,
     setError,
     formState: { errors, isSubmitting },
-  } = useForm<ProductoGeneralValues>({ resolver: zodResolver(productoGeneralSchema), defaultValues: productoGeneralDefaults(producto) })
+  } = useForm<ProductoGeneralValues>({ resolver: zodResolver(propio ? productoPropioSchema : productoGeneralSchema), defaultValues: productoGeneralDefaults(producto) })
   const variantes = useFieldArray({ control, name: 'variantes' })
   const [conVariantes, precioCompra, precioProveedor, precioSugerido, stock, stockVariantes] = useWatch({
     control,
@@ -55,7 +71,7 @@ export function ProductoGeneralForm({ producto, precioCompraFijo, formId, onSubm
 
   // El stock con el que se crea es la primera compra.
   const unidadesIniciales = conVariantes ? stockVariantes.reduce((total, variante) => total + (variante.stock || 0), 0) : stock || 0
-  const inversionInicial = !producto && unidadesIniciales > 0 && Number.isFinite(precioCompra) ? unidadesIniciales * precioCompra : null
+  const inversionInicial = !propio && !producto && unidadesIniciales > 0 && Number.isFinite(precioCompra) ? unidadesIniciales * precioCompra : null
 
   const submit = handleSubmit(async (values) => {
     setFormError(null)
@@ -82,8 +98,8 @@ export function ProductoGeneralForm({ producto, precioCompraFijo, formId, onSubm
 
       <fieldset className="space-y-3">
         <legend className="mb-2 text-sm font-semibold text-tinta">Precios</legend>
-        <div className="grid gap-4 sm:grid-cols-3">
-          {precioCampos.map(({ name, label, hint }) => {
+        <div className={propio ? 'grid gap-4 sm:grid-cols-2' : 'grid gap-4 sm:grid-cols-3'}>
+          {(propio ? precioCamposPropios : producto && enConsignacion(producto) ? precioCamposConsignacion : precioCampos).map(({ name, label, hint }) => {
             const fijo = name === 'precioCompra' && precioCompraFijo
             return (
               <Controller
@@ -99,7 +115,7 @@ export function ProductoGeneralForm({ producto, precioCompraFijo, formId, onSubm
             )
           })}
         </div>
-        {(margen !== null || ganancia !== null) && (
+        {!propio && (margen !== null || ganancia !== null) && (
           <p className="tabular rounded-xl bg-crema/60 px-3 py-2 text-sm text-gris">
             {margen !== null && (
               <>
@@ -183,7 +199,7 @@ export function ProductoGeneralForm({ producto, precioCompraFijo, formId, onSubm
               </Button>
             </div>
           ) : (
-            <Field label="Stock inicial" hint="Unidades disponibles. Después cambia con las compras y las ventas." error={errors.stock?.message} className="max-w-48">
+            <Field label="Stock inicial" hint={propio ? 'Unidades disponibles para vender.' : 'Unidades disponibles. Después cambia con las compras y las ventas.'} error={errors.stock?.message} className="max-w-48">
               {(a11y) => <Input {...a11y} type="number" inputMode="numeric" min={0} step={1} className="tabular text-right" {...register('stock', { valueAsNumber: true })} />}
             </Field>
           )}

@@ -15,6 +15,7 @@ const defaults = [
     const usuario = sessionStore.get().session?.usuario
     return usuario ? HttpResponse.json(usuario) : HttpResponse.json({ error: 'Autenticación requerida' }, { status: 401 })
   }),
+  http.get(`${API}/catalogo/proveedores`, () => HttpResponse.json({ datos: [] })),
   http.get(`${API}/catalogo/:id/rentabilidad`, () => HttpResponse.json(makeRentabilidad())),
   http.get(`${API}/catalogo/:id/movimientos`, () => HttpResponse.json(paginated([]))),
 ]

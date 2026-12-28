@@ -16,6 +16,11 @@ import type {
 
 export const MOVIMIENTOS_POR_PAGINA = 10
 
+export interface Proveedor {
+  _id: string
+  nombre: string
+}
+
 /** `costoUnitario`: lo que costó cada unidad del stock inicial. */
 interface NuevaVariante {
   nombre: string
@@ -31,6 +36,7 @@ interface BajaInput {
 
 export const catalogoApi = {
   list: (filtros: CatalogoFiltros) => apiFetch<Paginated<ProductoGeneral>>('/catalogo', { query: { ...filtros } }),
+  proveedores: () => apiFetch<{ datos: Proveedor[] }>('/catalogo/proveedores'),
   get: (id: string) => apiFetch<ProductoGeneral>(`/catalogo/${id}`),
   create: (input: CrearProductoGeneral) => apiFetch<ProductoGeneral>('/catalogo', { method: 'POST', body: input }),
   update: (id: string, input: EditarProductoGeneral) => apiFetch<ProductoGeneral>(`/catalogo/${id}`, { method: 'PATCH', body: input }),
@@ -55,6 +61,8 @@ export const catalogoApi = {
 export const catalogoKeys = {
   lists: ['catalogo'] as const,
   list: (filtros: CatalogoFiltros) => ['catalogo', filtros] as const,
+  // Cuelga de los listados: un producto nuevo puede sumar un proveedor.
+  proveedores: ['catalogo', 'proveedores'] as const,
   details: ['catalogo-producto'] as const,
   detail: (id: string) => ['catalogo-producto', id] as const,
   // Cuelgan del detalle: los cambios de pedidos, que refrescan `details`, también los refrescan.
@@ -69,6 +77,11 @@ export function useCatalogo(filtros: CatalogoFiltros, options: { enabled?: boole
     placeholderData: keepPreviousData,
     enabled: options.enabled,
   })
+}
+
+/** Quiénes cargaron productos que el usuario puede ver, para el filtro. */
+export function useProveedores() {
+  return useQuery({ queryKey: catalogoKeys.proveedores, queryFn: catalogoApi.proveedores, select: ({ datos }) => datos })
 }
 
 export function useProductoGeneral(id: string) {
@@ -112,8 +125,8 @@ export function useEditarVariante(id: string) {
 }
 
 /** CU-27 (solo ADMIN). */
-export function useRentabilidad(id: string) {
-  return useQuery({ queryKey: catalogoKeys.rentabilidad(id), queryFn: () => catalogoApi.rentabilidad(id) })
+export function useRentabilidad(id: string, enabled = true) {
+  return useQuery({ queryKey: catalogoKeys.rentabilidad(id), queryFn: () => catalogoApi.rentabilidad(id), enabled })
 }
 
 export function useMovimientos(id: string, pagina: number) {

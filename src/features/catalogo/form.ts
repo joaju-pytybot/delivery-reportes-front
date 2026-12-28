@@ -25,12 +25,13 @@ export const mismoNombre = (a: string, b: string) => collator.compare(a.trim(), 
  * Espejo de createCatalogoSchema (CU-19): los tres precios son obligatorios. Un producto sin talla ni
  * color lleva solo el stock (la API crea la variante "Único"); si no, una lista de variantes.
  */
-export const productoGeneralSchema = z
+const crearProductoSchema = (propio: boolean) => z
   .object({
     nombre: z.string().trim().min(1, 'Ingresá un nombre').max(150, 'Máximo 150 caracteres'),
     descripcion: z.string().trim().max(2000, 'Máximo 2000 caracteres'),
     precioCompra: precio('el precio de compra'),
-    precioProveedor: precio('el precio para los vendedores'),
+    // El proveedor no lo carga: lo pone el admin (CU-32).
+    precioProveedor: propio ? z.number().or(z.nan()) : precio('el precio para los vendedores'),
     precioSugerido: precio('el precio sugerido'),
     conVariantes: z.boolean(),
     stock: z.number(),
@@ -53,6 +54,9 @@ export const productoGeneralSchema = z
       if (!stock.success) ctx.addIssue({ code: 'custom', path: ['variantes', index, 'stock'], message: stock.error.issues[0].message })
     })
   })
+
+export const productoGeneralSchema = crearProductoSchema(false)
+export const productoPropioSchema = crearProductoSchema(true)
 
 export type ProductoGeneralValues = z.infer<typeof productoGeneralSchema>
 
@@ -79,7 +83,7 @@ export function toCrearPayload(values: ProductoGeneralValues): CrearProductoGene
     nombre: values.nombre.trim(),
     ...(descripcion ? { descripcion } : {}),
     precioCompra: values.precioCompra,
-    precioProveedor: values.precioProveedor,
+    ...(Number.isFinite(values.precioProveedor) ? { precioProveedor: values.precioProveedor } : {}),
     precioSugerido: values.precioSugerido,
     ...(values.conVariantes
       ? { variantes: values.variantes.map((variante) => ({ nombre: variante.nombre.trim(), stock: variante.stock })) }
@@ -95,20 +99,29 @@ export function toEditarPayload(values: ProductoGeneralValues, producto: Product
   if (nombre !== producto.nombre) payload.nombre = nombre
   if (descripcion !== (producto.descripcion ?? '')) payload.descripcion = descripcion
   if (values.precioCompra !== producto.precioCompra) payload.precioCompra = values.precioCompra
-  if (values.precioProveedor !== producto.precioProveedor) payload.precioProveedor = values.precioProveedor
+  if (Number.isFinite(values.precioProveedor) && values.precioProveedor !== producto.precioProveedor) payload.precioProveedor = values.precioProveedor
   if (values.precioSugerido !== producto.precioSugerido) payload.precioSugerido = values.precioSugerido
   return payload
 }
 
 /** Ganancia de la empresa por unidad (precio a vendedores − compra); null sin precio de compra. */
 export function margenEmpresa(producto: Pick<ProductoGeneral, 'precioProveedor' | 'precioCompra'>) {
-  return typeof producto.precioCompra === 'number' ? producto.precioProveedor - producto.precioCompra : null
+  return typeof producto.precioCompra === 'number' && producto.precioProveedor !== null ? producto.precioProveedor - producto.precioCompra : null
 }
 
 /** Lo que gana el vendedor por unidad si vende al precio sugerido; null sin sugerido. */
 export function gananciaVendedor(producto: Pick<ProductoGeneral, 'precioProveedor' | 'precioSugerido'>) {
-  return typeof producto.precioSugerido === 'number' ? producto.precioSugerido - producto.precioProveedor : null
+  return typeof producto.precioSugerido === 'number' && producto.precioProveedor !== null ? producto.precioSugerido - producto.precioProveedor : null
 }
+
+/** Lo cargó un proveedor y el admin todavía no puso el precio a vendedores (CU-32): no está a la venta. */
+export const esperaPrecio = (producto: Pick<ProductoGeneral, 'precioProveedor'>) => producto.precioProveedor === null
+
+/** Producto de un proveedor (CU-32): está en consignación, así que su stock no es una compra de la empresa. */
+export const enConsignacion = (producto: Pick<ProductoGeneral, 'proveedorId'>) => producto.proveedorId !== null
+
+/** Quién cargó el producto. */
+export const creadorDe = (producto: Pick<ProductoGeneral, 'proveedorId' | 'proveedorNombre'>) => (producto.proveedorId ? producto.proveedorNombre || 'Proveedor' : 'Empresa')
 
 /** Importe o "—" para los precios que faltan en productos cargados antes de que existieran. */
 export function formatPrecio(value: number | null | undefined) {

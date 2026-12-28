@@ -123,6 +123,9 @@ src/
   paga aparte (`pagoDelivery`, fijado al entregar). El precio de la zona no cambia y solo el admin ve estos datos.
 - **Fulfillment (CU-31):** la empresa le cobra al vendedor un monto por pedido, que el admin cambia en el detalle del vendedor. Queda
   fijado en el pedido al crearlo (`costoFulfillment`; ausente en los viejos = no paga) y se descuenta de su ganancia y su saldo, no de "a rendir".
+- **Proveedores (CU-32):** es un permiso del vendedor (`puedeCargarProductos`), no un rol: el admin lo da en Usuarios → Editar. Carga con su precio en
+  `/mis-productos` y el producto no se vende hasta que el admin pone el precio a vendedores (`precioProveedor: null` mientras tanto). Si el proveedor sube
+  su precio o reactiva un archivado, vuelve a esperar. Su stock está en consignación: no es una compra de la empresa. `proveedorId: null` es la empresa.
 - **Pago directo al vendedor:** el delivery no cobra (`montoTotal = 0`) y a rendir = −delivery.
 - **Costos:** el delivery nunca los recibe; el vendedor y el admin ven costo y ganancia.
 - **Boleta de depósito (CU-17):** la foto se comprime a JPEG en el navegador y se sube directo a

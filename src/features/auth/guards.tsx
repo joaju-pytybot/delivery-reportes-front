@@ -1,5 +1,5 @@
 import { Navigate, Outlet, useLocation } from 'react-router'
-import type { Rol } from '@/features/usuarios/types'
+import { esProveedor, type Rol } from '@/features/usuarios/types'
 import { homePath, useAuth } from './useAuth'
 
 /** Rutas privadas: sin sesión, al login recordando a dónde quería ir. */
@@ -15,6 +15,14 @@ export function RequireRole({ roles }: { roles: Rol[] }) {
   const { usuario } = useAuth()
   if (!usuario) return <Navigate to="/login" replace />
   if (!roles.includes(usuario.rol)) return <Navigate to={homePath(usuario.rol)} replace />
+  return <Outlet />
+}
+
+/** Pantallas del vendedor que además carga productos (CU-32). */
+export function RequireProveedor() {
+  const { usuario } = useAuth()
+  if (!usuario) return <Navigate to="/login" replace />
+  if (!esProveedor(usuario)) return <Navigate to={homePath(usuario.rol)} replace />
   return <Outlet />
 }
 

@@ -2,6 +2,7 @@ import type { ProductoGeneral, Rentabilidad, TipoMovimiento } from './types'
 
 export const TIPO_MOVIMIENTO: Record<TipoMovimiento, string> = {
   COMPRA: 'Compra',
+  INGRESO: 'Stock sumado',
   INICIAL: 'Inversión inicial',
   PERDIDA: 'Pérdida o rotura',
   CORRECCION: 'Corrección de carga',
@@ -23,6 +24,6 @@ export function recuperacion(
     // Hacia abajo: 100 % solo cuando está recuperada del todo.
     porcentaje: falta === 0 ? 100 : Math.floor((entregado.ingresos / inversion) * 100),
     /** Unidades que faltan vender al precio actual; null si se venden a 0. */
-    unidadesQueFaltan: precioProveedor > 0 ? Math.ceil(falta / precioProveedor) : null,
+    unidadesQueFaltan: precioProveedor !== null && precioProveedor > 0 ? Math.ceil(falta / precioProveedor) : null,
   }
 }

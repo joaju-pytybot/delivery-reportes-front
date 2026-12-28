@@ -1,31 +1,39 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
-import { ButtonLink } from '@/components/ui/Button'
-import { Badge, Card, EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
-import { cn } from '@/components/ui/cn'
+import { Button, ButtonLink } from '@/components/ui/Button'
+import { Card, EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
 import { Field, Input, Select } from '@/components/ui/Field'
 import { Icon } from '@/components/ui/Icon'
 import { Pagination } from '@/components/ui/Pagination'
 import { PageLoader } from '@/components/ui/Spinner'
 import { getErrorMessage } from '@/lib/api/client'
-import { formatNumero } from '@/lib/format'
 import { useDebounced } from '@/lib/useDebounced'
 import { useCatalogo } from '../api'
-import { FotoPortada } from '../components/FotoPortada'
-import { formatPrecio } from '../form'
-import type { ProductoGeneral } from '../types'
+import { FiltroCreador } from '../components/FiltroCreador'
+import { TablaProductos } from '../components/TablaProductos'
+import type { CatalogoFiltros } from '../types'
 
-type FiltroActivo = 'activos' | 'archivados' | 'todos'
+type FiltroEstado = 'activos' | 'pendientes' | 'archivados' | 'todos'
+
+const estados: Record<FiltroEstado, { label: string; filtro: CatalogoFiltros }> = {
+  activos: { label: 'En venta', filtro: { activo: true, pendiente: false } },
+  pendientes: { label: 'Esperando precio', filtro: { activo: true, pendiente: true } },
+  archivados: { label: 'Archivados', filtro: { activo: false } },
+  todos: { label: 'Todos', filtro: {} },
+}
 
 const BASE = '/admin/catalogo'
 
 /** CU-19/20/21 (ADMIN): catálogo general con los tres precios, el stock y lo archivado. */
 export function CatalogoAdminPage() {
   const [busqueda, setBusqueda] = useState('')
-  const [filtro, setFiltro] = useState<FiltroActivo>('activos')
+  const [filtro, setFiltro] = useState<FiltroEstado>('activos')
+  const [creador, setCreador] = useState('')
   const [pagina, setPagina] = useState(1)
   const q = useDebounced(busqueda.trim())
-  const query = useCatalogo({ q: q || undefined, activo: filtro === 'todos' ? undefined : filtro === 'activos', pagina, limite: 20 })
+  const query = useCatalogo({ q: q || undefined, proveedorId: creador || undefined, ...estados[filtro].filtro, pagina, limite: 20 })
+  // Lo que cargaron los proveedores no se vende hasta que un admin le pone precio (CU-32).
+  const pendientes = useCatalogo({ ...estados.pendientes.filtro, limite: 1 }).data?.total ?? 0
+  const filtrando = Boolean(q || creador) || filtro !== 'activos'
 
   return (
     <>
@@ -39,8 +47,28 @@ export function CatalogoAdminPage() {
         }
       />
 
+      {pendientes > 0 && filtro !== 'pendientes' && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-naranja-50 px-4 py-3 text-sm text-naranja-700">
+          <p>
+            {pendientes === 1 ? 'Hay 1 producto de un proveedor esperando' : `Hay ${pendientes} productos de proveedores esperando`} tu precio para salir a la venta.
+          </p>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              setFiltro('pendientes')
+              setBusqueda('')
+              setCreador('')
+              setPagina(1)
+            }}
+          >
+            Ver y poner precio
+          </Button>
+        </div>
+      )}
+
       <Card className="mb-5 p-4">
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px]">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_200px_200px]">
           <Field label="Buscar">
             {(a11y) => (
               <Input
@@ -55,19 +83,28 @@ export function CatalogoAdminPage() {
               />
             )}
           </Field>
+          <FiltroCreador
+            value={creador}
+            onChange={(value) => {
+              setCreador(value)
+              setPagina(1)
+            }}
+          />
           <Field label="Mostrar">
             {(a11y) => (
               <Select
                 {...a11y}
                 value={filtro}
                 onChange={(event) => {
-                  setFiltro(event.target.value as FiltroActivo)
+                  setFiltro(event.target.value as FiltroEstado)
                   setPagina(1)
                 }}
               >
-                <option value="activos">En venta</option>
-                <option value="archivados">Archivados</option>
-                <option value="todos">Todos</option>
+                {Object.entries(estados).map(([value, { label }]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
               </Select>
             )}
           </Field>
@@ -80,100 +117,16 @@ export function CatalogoAdminPage() {
         <ErrorState message={getErrorMessage(query.error)} onRetry={() => query.refetch()} />
       ) : query.data.total === 0 ? (
         <EmptyState
-          title={q || filtro !== 'activos' ? 'Ningún producto coincide' : 'Todavía no hay productos en el catálogo'}
-          description={q || filtro !== 'activos' ? undefined : 'Cargá los productos de la empresa con sus precios y su stock para que los vendedores puedan venderlos.'}
-          action={!q && filtro === 'activos' ? <ButtonLink to={`${BASE}/nuevo`}>Cargar producto</ButtonLink> : undefined}
+          title={filtrando ? 'Ningún producto coincide' : 'Todavía no hay productos en el catálogo'}
+          description={filtrando ? undefined : 'Cargá los productos de la empresa con sus precios y su stock para que los vendedores puedan venderlos.'}
+          action={!filtrando ? <ButtonLink to={`${BASE}/nuevo`}>Cargar producto</ButtonLink> : undefined}
         />
       ) : (
         <>
-          <ul className="space-y-3 md:hidden">
-            {query.data.datos.map((producto) => (
-              <li key={producto._id}>
-                <Link to={`${BASE}/${producto._id}`} className="block rounded-2xl focus-visible:outline-offset-4">
-                  <Card className={cn('flex gap-3 p-3 transition-colors active:bg-celeste-50', !producto.activo && 'opacity-75')}>
-                    <FotoPortada producto={producto} className="size-16" />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <p className="flex items-start justify-between gap-2 font-bold text-tinta">
-                        <span className="truncate">{producto.nombre}</span>
-                        <EstadoProducto producto={producto} />
-                      </p>
-                      <p className="tabular text-xs text-gris">
-                        Compra {formatPrecio(producto.precioCompra)} · Vendedor {formatPrecio(producto.precioProveedor)} · Sugerido {formatPrecio(producto.precioSugerido)}
-                      </p>
-                      <Stock producto={producto} />
-                    </div>
-                  </Card>
-                </Link>
-              </li>
-            ))}
-          </ul>
-
-          <Card className="hidden overflow-x-auto md:block">
-            <table className="w-full text-sm">
-              <thead className="border-b border-linea text-left text-xs font-semibold tracking-wide text-gris uppercase">
-                <tr>
-                  <th scope="col" className="px-4 py-3">
-                    <span className="sr-only">Foto</span>
-                  </th>
-                  <th scope="col" className="px-4 py-3">Producto</th>
-                  <th scope="col" className="px-4 py-3 text-right">Compra</th>
-                  <th scope="col" className="px-4 py-3 text-right">A vendedores</th>
-                  <th scope="col" className="px-4 py-3 text-right">Sugerido</th>
-                  <th scope="col" className="px-4 py-3 text-right">Stock</th>
-                  <th scope="col" className="px-4 py-3">Estado</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-linea">
-                {query.data.datos.map((producto) => (
-                  <tr key={producto._id} className={cn('group relative hover:bg-celeste-50/60', !producto.activo && 'opacity-75')}>
-                    <td className="px-4 py-2">
-                      <FotoPortada producto={producto} className="size-11" />
-                    </td>
-                    <td className="max-w-64 px-4 py-3">
-                      <Link to={`${BASE}/${producto._id}`} className="block truncate font-semibold text-tinta after:absolute after:inset-0 group-hover:text-azul">
-                        {producto.nombre}
-                      </Link>
-                      <p className="text-xs text-gris">{variantesTexto(producto)}</p>
-                    </td>
-                    <td className="tabular px-4 py-3 text-right whitespace-nowrap">{formatPrecio(producto.precioCompra)}</td>
-                    <td className="tabular px-4 py-3 text-right whitespace-nowrap">{formatPrecio(producto.precioProveedor)}</td>
-                    <td className="tabular px-4 py-3 text-right whitespace-nowrap">{formatPrecio(producto.precioSugerido)}</td>
-                    <td className={cn('tabular px-4 py-3 text-right font-semibold whitespace-nowrap', producto.stockTotal === 0 && 'text-peligro')}>
-                      {formatNumero(producto.stockTotal)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <EstadoProducto producto={producto} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Card>
+          <TablaProductos productos={query.data.datos} basePath={BASE} />
           <Pagination pagina={query.data.pagina} limite={query.data.limite} total={query.data.total} onChange={setPagina} />
         </>
       )}
     </>
-  )
-}
-
-function variantesTexto(producto: ProductoGeneral) {
-  const activas = producto.variantes.filter((variante) => variante.activo).length
-  if (producto.variantes.length <= 1) return 'Sin variantes'
-  return activas === 1 ? '1 variante' : `${activas} variantes`
-}
-
-function Stock({ producto }: { producto: ProductoGeneral }) {
-  return (
-    <p className={cn('tabular text-xs font-semibold', producto.stockTotal === 0 ? 'text-peligro' : 'text-tinta')}>
-      {producto.stockTotal === 0 ? 'Sin stock' : `${formatNumero(producto.stockTotal)} en stock`} · {variantesTexto(producto)}
-    </p>
-  )
-}
-
-function EstadoProducto({ producto }: { producto: ProductoGeneral }) {
-  return producto.activo ? (
-    <Badge className="shrink-0 bg-exito-50 text-exito">En venta</Badge>
-  ) : (
-    <Badge className="shrink-0 bg-apagado-50 text-apagado">Archivado</Badge>
   )
 }

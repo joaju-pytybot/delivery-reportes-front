@@ -7,6 +7,7 @@ import { useToast } from '@/components/ui/useToast'
 import { getErrorMessage } from '@/lib/api/client'
 import { formatGs, formatNumero, inicioDiaISO, toISODate } from '@/lib/format'
 import { useComprar, useCorregirCompra, useInversionInicial, useRestarStock } from '../api'
+import { enConsignacion } from '../form'
 import { TIPO_MOVIMIENTO } from '../rentabilidad'
 import { MAX_STOCK, MAX_VARIANTES, VARIANTE_UNICA, type MotivoBaja, type Movimiento, type ProductoGeneral, type Rentabilidad, type Variante } from '../types'
 
@@ -105,10 +106,11 @@ function Total({ children }: { children: ReactNode }) {
   return <p className="tabular rounded-xl bg-crema/60 px-3 py-2 text-sm text-gris">{children}</p>
 }
 
-/** CU-27: entra mercadería. Suma al stock de la variante y a la inversión del producto. */
+/** CU-27: entra mercadería. Suma al stock de la variante y a la inversión del producto; en consignación (CU-32), solo al stock. */
 export function ComprarDialog({ producto, variante, onClose }: { producto: ProductoGeneral; variante: Variante; onClose: () => void }) {
   const toast = useToast()
   const comprar = useComprar(producto._id, variante._id)
+  const consignacion = enConsignacion(producto)
   const hoy = toISODate()
   const [unidades, setUnidades] = useState('')
   const [costo, setCosto] = useState(producto.precioCompra ?? Number.NaN)
@@ -117,14 +119,14 @@ export function ComprarDialog({ producto, variante, onClose }: { producto: Produ
   const cantidad = Number(unidades)
   const cantidadLista = esEntero(unidades, MAX_STOCK)
   const errorFecha = !fecha ? 'Elegí una fecha' : fecha > hoy ? 'No puede ser una fecha futura' : undefined
-  const lista = cantidadLista && costoValido(costo)
+  const lista = cantidadLista && (consignacion || costoValido(costo))
 
   return (
     <FormDialog
       formId="registrar-compra"
-      title={`Registrar compra de ${nombreDe(producto, variante)}`}
-      description={`Las unidades se suman al stock y lo pagado, a la inversión.`}
-      submitLabel="Registrar compra"
+      title={`${consignacion ? 'Sumar stock' : 'Registrar compra'} de ${nombreDe(producto, variante)}`}
+      description={consignacion ? 'Es mercadería del proveedor: no cuenta como compra de la empresa.' : 'Las unidades se suman al stock y lo pagado, a la inversión.'}
+      submitLabel={consignacion ? 'Sumar stock' : 'Registrar compra'}
       pending={comprar.isPending}
       disabled={!lista || Boolean(errorFecha)}
       error={comprar.error}
@@ -132,10 +134,10 @@ export function ComprarDialog({ producto, variante, onClose }: { producto: Produ
       onSubmit={() =>
         comprar.mutate(
           // De hoy: sin fecha, y el servidor pone la hora exacta.
-          { unidades: cantidad, costoUnitario: costo, ...(fecha !== hoy ? { fecha: inicioDiaISO(fecha) } : {}), ...(nota.trim() ? { nota: nota.trim() } : {}) },
+          { unidades: cantidad, ...(consignacion ? {} : { costoUnitario: costo }), ...(fecha !== hoy ? { fecha: inicioDiaISO(fecha) } : {}), ...(nota.trim() ? { nota: nota.trim() } : {}) },
           {
             onSuccess: () => {
-              toast.success(`Compra registrada: ${unidadesTexto(cantidad)} de ${nombreDe(producto, variante)}.`)
+              toast.success(`${consignacion ? 'Stock sumado' : 'Compra registrada'}: ${unidadesTexto(cantidad)} de ${nombreDe(producto, variante)}.`)
               onClose()
             },
           },
@@ -144,13 +146,13 @@ export function ComprarDialog({ producto, variante, onClose }: { producto: Produ
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <UnidadesField value={unidades} onChange={setUnidades} />
-        <CostoField value={costo} onChange={setCosto} />
+        {!consignacion && <CostoField value={costo} onChange={setCosto} />}
       </div>
-      <Field label="Fecha de la compra" error={errorFecha}>
+      <Field label={consignacion ? 'Fecha' : 'Fecha de la compra'} error={errorFecha}>
         {(a11y) => <Input {...a11y} type="date" max={hoy} value={fecha} onChange={(event) => setFecha(event.target.value)} />}
       </Field>
       <NotaField value={nota} onChange={setNota} />
-      {lista && (
+      {lista && !consignacion && (
         <Total>
           Suma <strong className="text-tinta">{formatGs(cantidad * costo)}</strong> a la inversión.
           {typeof producto.precioCompra === 'number' && costo !== producto.precioCompra && ' El precio de compra pasa a ser el promedio con lo que queda en stock.'}
@@ -158,6 +160,11 @@ export function ComprarDialog({ producto, variante, onClose }: { producto: Produ
       )}
     </FormDialog>
   )
+}
+
+const hintsConsignacion: Record<MotivoBaja, string> = {
+  PERDIDA: 'Se rompió, se perdió o el proveedor la retiró.',
+  CORRECCION: 'Se cargaron unidades de más.',
 }
 
 const motivos: Array<{ value: MotivoBaja; hint: string }> = [
@@ -214,7 +221,7 @@ export function RestarDialog({ producto, variante, onClose }: { producto: Produc
             <input type="radio" name="motivo-baja" className="mt-0.5 size-4 accent-azul" checked={motivo === value} onChange={() => setMotivo(value)} />
             <span>
               <span className="block text-sm font-semibold">{TIPO_MOVIMIENTO[value]}</span>
-              <span className="block text-xs text-gris">{hint}</span>
+              <span className="block text-xs text-gris">{enConsignacion(producto) ? hintsConsignacion[value] : hint}</span>
             </span>
           </label>
         ))}

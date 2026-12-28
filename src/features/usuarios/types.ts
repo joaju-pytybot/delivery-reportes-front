@@ -22,6 +22,10 @@ export interface Usuario {
   tercerizado?: boolean
   /** Solo vendedores (CU-31): lo que la empresa le cobra por cada pedido nuevo. No viene en APIs anteriores. */
   costoFulfillment?: number
+  /** Solo vendedores (CU-32): también es proveedor y carga sus productos en el catálogo. No viene en APIs anteriores. */
+  puedeCargarProductos?: boolean
   createdAt: string
   updatedAt: string
 }
+
+export const esProveedor = (usuario: Pick<Usuario, 'rol' | 'puedeCargarProductos'>) => usuario.rol === 'VENDEDOR' && usuario.puedeCargarProductos === true

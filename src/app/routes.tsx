@@ -1,6 +1,6 @@
 import type { RouteObject } from 'react-router'
 import { PageLoader } from '@/components/ui/Spinner'
-import { HomeRedirect, PublicOnly, RequireAuth, RequireRole } from '@/features/auth/guards'
+import { HomeRedirect, PublicOnly, RequireAuth, RequireProveedor, RequireRole } from '@/features/auth/guards'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RegisterPage } from '@/features/auth/RegisterPage'
 import { AppLayout } from './layouts/AppLayout'
@@ -48,6 +48,14 @@ export const routes: RouteObject[] = [
                   { path: '/catalogo/:id', lazy: async () => ({ Component: (await pedidos()).DetalleProductoCatalogo }) },
                   { path: '/saldo', lazy: async () => ({ Component: (await pedidos()).MiSaldo }) },
                   { path: '/estadisticas', lazy: async () => ({ Component: (await pedidos()).Estadisticas }) },
+                ],
+              },
+              {
+                element: <RequireProveedor />,
+                children: [
+                  { path: '/mis-productos', lazy: async () => ({ Component: (await pedidos()).MisProductos }) },
+                  { path: '/mis-productos/nuevo', lazy: async () => ({ Component: (await pedidos()).NuevoProducto }) },
+                  { path: '/mis-productos/:id', lazy: async () => ({ Component: (await pedidos()).DetalleMiProducto }) },
                 ],
               },
               {

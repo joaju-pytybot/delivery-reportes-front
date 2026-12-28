@@ -12,6 +12,7 @@ export interface UsuarioInput {
   contacto?: string
   activo?: boolean
   tercerizado?: boolean
+  puedeCargarProductos?: boolean
   /** null vuelve al valor por defecto. */
   costoFulfillment?: number | null
 }
