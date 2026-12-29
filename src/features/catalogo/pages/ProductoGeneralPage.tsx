@@ -19,6 +19,7 @@ import { RentabilidadAdmin } from '../components/RentabilidadAdmin'
 import { VariantesAdmin } from '../components/VariantesAdmin'
 import { creadorDe, enConsignacion, esperaPrecio, formatPrecio, gananciaVendedor, margenEmpresa, toEditarPayload } from '../form'
 import { algunaConFoto } from '../fotos'
+import { PESTANA_PROPIOS } from '../rutas'
 import { VARIANTE_UNICA, type ProductoGeneral } from '../types'
 
 /** Detalle de un producto del catálogo general: el admin lo administra (CU-19/20), el vendedor lo consulta (CU-21). Con `propio`, lo administra el proveedor que lo cargó (CU-32). */
@@ -30,7 +31,7 @@ export function ProductoGeneralPage({ basePath, propio = false }: { basePath: st
   const query = useProductoGeneral(id)
 
   const volver = (
-    <Link to={basePath} className="mb-3 inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-azul hover:underline">
+    <Link to={propio ? PESTANA_PROPIOS : basePath} className="mb-3 inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-azul hover:underline">
       <Icon name="back" className="size-4" /> {propio ? 'Mis productos' : 'Catálogo'}
     </Link>
   )

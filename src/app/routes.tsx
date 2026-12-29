@@ -53,9 +53,8 @@ export const routes: RouteObject[] = [
               {
                 element: <RequireProveedor />,
                 children: [
-                  { path: '/mis-productos', lazy: async () => ({ Component: (await pedidos()).MisProductos }) },
-                  { path: '/mis-productos/nuevo', lazy: async () => ({ Component: (await pedidos()).NuevoProducto }) },
-                  { path: '/mis-productos/:id', lazy: async () => ({ Component: (await pedidos()).DetalleMiProducto }) },
+                  { path: '/catalogo/mios/nuevo', lazy: async () => ({ Component: (await pedidos()).NuevoProducto }) },
+                  { path: '/catalogo/mios/:id', lazy: async () => ({ Component: (await pedidos()).DetalleMiProducto }) },
                 ],
               },
               {

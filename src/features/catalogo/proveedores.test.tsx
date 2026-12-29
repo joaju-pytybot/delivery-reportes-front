@@ -33,9 +33,23 @@ describe('proveedores (CU-32): el permiso', () => {
 
   it('sin permiso no hay pantallas para cargar', async () => {
     server.use(http.get(`${API}/pedidos`, () => HttpResponse.json(paginated([]))))
-    const { router } = renderApp('/mis-productos/nuevo', { usuario: makeUsuario('VENDEDOR') })
+    const { router } = renderApp('/catalogo/mios/nuevo', { usuario: makeUsuario('VENDEDOR') })
     await waitFor(() => expect(router.state.location.pathname).toBe('/pedidos'))
-    expect(screen.queryByRole('link', { name: 'Mis productos' })).not.toBeInTheDocument()
+  })
+
+  it('sin permiso el catálogo no tiene pestañas, tampoco entrando por la URL', async () => {
+    let mios: string | null = null
+    server.use(
+      http.get(`${API}/catalogo`, ({ request }) => {
+        mios = new URL(request.url).searchParams.get('mios')
+        return HttpResponse.json(paginated([publicado]))
+      }),
+    )
+    renderApp('/catalogo?ver=mios', { usuario: makeUsuario('VENDEDOR') })
+    expect(await screen.findByText('Cargado por Luciano Benítez')).toBeInTheDocument()
+    expect(mios).toBeNull()
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Nuevo producto' })).not.toBeInTheDocument()
   })
 })
 
@@ -53,7 +67,7 @@ describe('proveedores (CU-32): cargar y administrar', () => {
         throw new Error('El proveedor no pide la rentabilidad')
       }),
     )
-    const { user, router } = renderApp('/mis-productos/nuevo', { usuario: proveedor })
+    const { user, router } = renderApp('/catalogo/mios/nuevo', { usuario: proveedor })
     await user.type(await screen.findByLabelText('Nombre'), 'Termo')
     expect(screen.queryByLabelText('Precio a vendedores')).not.toBeInTheDocument()
     await user.type(screen.getByLabelText('Tu precio'), '30000')
@@ -62,7 +76,7 @@ describe('proveedores (CU-32): cargar y administrar', () => {
     await user.type(screen.getByLabelText('Stock inicial'), '5')
     await user.click(screen.getByRole('button', { name: 'Guardar producto' }))
 
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/mis-productos/${pendiente._id}`))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/catalogo/mios/${pendiente._id}`))
     expect(body).toEqual({ nombre: 'Termo', precioCompra: 30000, precioSugerido: 90000, stock: 5 })
     expect(await screen.findByText(/Todavía no está a la venta/)).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Rentabilidad' })).not.toBeInTheDocument()
@@ -70,7 +84,7 @@ describe('proveedores (CU-32): cargar y administrar', () => {
   })
 
   it.each([
-    ['el proveedor', '/mis-productos', proveedor],
+    ['el proveedor', '/catalogo/mios', proveedor],
     ['el admin', '/admin/catalogo', makeUsuario('ADMIN')],
   ])('%s suma stock sin costo: está en consignación', async (_quien, base, usuario) => {
     let body: unknown
@@ -106,22 +120,31 @@ describe('proveedores (CU-32): cargar y administrar', () => {
     expect(screen.queryByText('Inversión total')).not.toBeInTheDocument()
   })
 
-  it('su lista pide solo los suyos', async () => {
-    let query: URLSearchParams | undefined
+  it('en el catálogo tiene una pestaña con los suyos, y se vuelve a ella desde el producto', async () => {
     server.use(
-      http.get(`${API}/catalogo`, ({ request }) => {
-        query = new URL(request.url).searchParams
-        return HttpResponse.json(paginated([pendiente]))
-      }),
+      http.get(`${API}/catalogo`, ({ request }) =>
+        HttpResponse.json(paginated(new URL(request.url).searchParams.get('mios') === 'true' ? [pendiente] : [makeProductoGeneral()])),
+      ),
+      http.get(`${API}/catalogo/:id`, () => HttpResponse.json(pendiente)),
     )
-    renderApp('/mis-productos', { usuario: proveedor })
+    const { user, router } = renderApp('/catalogo', { usuario: proveedor })
+    expect(await screen.findByRole('link', { name: 'Remera' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Nuevo producto' })).toHaveAttribute('href', '/catalogo/mios/nuevo')
+    expect(screen.queryByText('Esperando precio')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Mis productos' }))
     expect((await screen.findAllByText('Esperando precio')).length).toBeGreaterThan(0)
-    expect(query?.get('mios')).toBe('true')
+    expect(screen.queryByRole('link', { name: 'Remera' })).not.toBeInTheDocument()
+
+    await user.click(screen.getAllByRole('link', { name: 'Termo' })[0])
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/catalogo/mios/${pendiente._id}`))
+    await user.click(await screen.findByRole('link', { name: 'Mis productos' }))
+    expect(await screen.findByRole('tab', { name: 'Mis productos' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('un producto ajeno se ve en el catálogo, no para administrarlo', async () => {
     server.use(http.get(`${API}/catalogo/:id`, () => HttpResponse.json(makeProductoGeneral())))
-    const { router } = renderApp(`/mis-productos/${pendiente._id}`, { usuario: proveedor })
+    const { router } = renderApp(`/catalogo/mios/${pendiente._id}`, { usuario: proveedor })
     await waitFor(() => expect(router.state.location.pathname).toBe(`/catalogo/${pendiente._id}`))
   })
 })

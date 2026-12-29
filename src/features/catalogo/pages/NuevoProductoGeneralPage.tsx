@@ -6,6 +6,7 @@ import { useToast } from '@/components/ui/useToast'
 import { useCrearProductoGeneral } from '../api'
 import { ProductoGeneralForm } from '../components/ProductoGeneralForm'
 import { toCrearPayload } from '../form'
+import { PESTANA_PROPIOS } from '../rutas'
 
 /** CU-19: el admin carga un producto en el catálogo general; con `propio`, lo carga un proveedor (CU-32). */
 export function NuevoProductoGeneralPage({ basePath = '/admin/catalogo', propio = false }: { basePath?: string; propio?: boolean }) {
@@ -15,7 +16,7 @@ export function NuevoProductoGeneralPage({ basePath = '/admin/catalogo', propio 
 
   return (
     <>
-      <Link to={basePath} className="mb-3 inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-azul hover:underline">
+      <Link to={propio ? PESTANA_PROPIOS : basePath} className="mb-3 inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-azul hover:underline">
         <Icon name="back" className="size-4" /> {propio ? 'Mis productos' : 'Catálogo'}
       </Link>
       <PageHeader
@@ -37,7 +38,7 @@ export function NuevoProductoGeneralPage({ basePath = '/admin/catalogo', propio 
           }}
           footer={({ isSubmitting }) => (
             <div className="flex flex-col-reverse gap-2 border-t border-linea pt-5 sm:flex-row sm:justify-end">
-              <Button variant="secondary" disabled={isSubmitting} onClick={() => navigate(basePath)}>
+              <Button variant="secondary" disabled={isSubmitting} onClick={() => navigate(propio ? PESTANA_PROPIOS : basePath)}>
                 Cancelar
               </Button>
               <Button type="submit" loading={isSubmitting}>

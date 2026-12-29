@@ -3,20 +3,16 @@ import { cn } from '@/components/ui/cn'
 import { Icon, type IconName } from '@/components/ui/Icon'
 import { useUsuario, useAuth } from '@/features/auth/useAuth'
 import { AvisoCuentasPendientes } from '@/features/usuarios/AvisoCuentasPendientes'
-import { esProveedor, rolLabels, type Rol } from '@/features/usuarios/types'
+import { rolLabels, type Rol } from '@/features/usuarios/types'
 import { Brand } from './Brand'
 
 interface NavItem {
   to: string
   label: string
-  /** En la barra del celular, si el nombre completo no entra en una línea. */
-  labelCelular?: string
   icon: IconName
   end?: boolean
   /** No entra en la barra de abajo del celular: ahí se llega desde otra pantalla. */
   soloEscritorio?: boolean
-  /** Solo para vendedores que también cargan productos (CU-32). */
-  soloProveedor?: boolean
 }
 
 const navPorRol: Record<Rol, NavItem[]> = {
@@ -24,7 +20,6 @@ const navPorRol: Record<Rol, NavItem[]> = {
     { to: '/pedidos', label: 'Mis pedidos', icon: 'box', end: true },
     { to: '/pedidos/nuevo', label: 'Nuevo', icon: 'plus' },
     { to: '/catalogo', label: 'Catálogo', icon: 'store' },
-    { to: '/mis-productos', label: 'Mis productos', labelCelular: 'Productos', icon: 'tag', soloProveedor: true },
     { to: '/saldo', label: 'Mi saldo', icon: 'wallet' },
     { to: '/reportes', label: 'Reportes', icon: 'file' },
     // Última: en una tablet no entran todas, y a esta también se llega con el botón de Mis pedidos (en el celular, solo así).
@@ -50,7 +45,7 @@ const navPorRol: Record<Rol, NavItem[]> = {
 export function AppLayout() {
   const usuario = useUsuario()
   const { logout } = useAuth()
-  const items = navPorRol[usuario.rol].filter((item) => !item.soloProveedor || esProveedor(usuario))
+  const items = navPorRol[usuario.rol]
   const itemsCelular = items.filter((item) => !item.soloEscritorio)
 
   return (
@@ -135,7 +130,7 @@ export function AppLayout() {
                     <span className={cn('grid h-7 w-full max-w-12 place-items-center rounded-full transition-colors', isActive && 'bg-naranja-50')}>
                       <Icon name={item.icon} />
                     </span>
-                    {item.labelCelular ?? item.label}
+                    {item.label}
                   </>
                 )}
               </NavLink>
