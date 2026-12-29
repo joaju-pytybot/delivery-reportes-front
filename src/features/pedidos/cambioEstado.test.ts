@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ids, makePedido } from '@/test/fixtures'
-import { consecuencias, describirCambio, opcionesEstado } from './cambioEstado'
+import { cambioEstadoBody, consecuencias, describirCambio, opcionesEstado } from './cambioEstado'
 import { avisosEdicion } from './edicion'
 import { toListQuery } from './api'
 import { etiquetaEstado, fechaAsignacion } from './types'
@@ -54,19 +54,31 @@ describe('opcionesEstado (CU-26)', () => {
       'Asignado',
       'Tomado',
       'Entregado (corregir la fecha de entrega)',
+      'No recibido (el delivery hizo el viaje)',
       'Cancelado',
     ])
     expect(opcionesEstado(makePedido({ estado: 'TOMADO', repartidorId: ids.REPARTIDOR })).map((opcion) => opcion.estado)).toEqual([
       'INICIADO',
       'ENTREGADO',
+      'NO_RECIBIDO',
       'CANCELADO',
     ])
   })
 
-  it('sin delivery, Tomado y Entregado quedan bloqueados', () => {
+  it('sin delivery, Tomado, Entregado y No recibido quedan bloqueados', () => {
     const opciones = opcionesEstado(makePedido({ estado: 'CANCELADO', repartidorId: null }))
     expect(opciones[0]?.label).toBe('Sin asignar')
-    expect(opciones.filter((opcion) => opcion.bloqueo).map((opcion) => opcion.estado)).toEqual(['TOMADO', 'ENTREGADO'])
+    expect(opciones.filter((opcion) => opcion.bloqueo).map((opcion) => opcion.estado)).toEqual(['TOMADO', 'ENTREGADO', 'NO_RECIBIDO'])
+  })
+
+  it('un cancelado puede pasar a No recibido y al revés (CU-34)', () => {
+    const cancelado = makePedido({ estado: 'CANCELADO', repartidorId: ids.REPARTIDOR })
+    const noRecibido = { ...cancelado, noRecibidoAt: '2026-12-20T15:00:00.000Z' }
+    expect(opcionesEstado(cancelado).map((opcion) => opcion.estado)).toEqual(['INICIADO', 'TOMADO', 'ENTREGADO', 'NO_RECIBIDO'])
+    expect(opcionesEstado(noRecibido).map((opcion) => opcion.estado)).toEqual(['INICIADO', 'TOMADO', 'ENTREGADO', 'CANCELADO'])
+    expect(cambioEstadoBody(cancelado, 'NO_RECIBIDO')).toEqual({ estado: 'CANCELADO', viajeHecho: true })
+    expect(cambioEstadoBody(noRecibido, 'CANCELADO')).toEqual({ estado: 'CANCELADO', viajeHecho: false })
+    expect(cambioEstadoBody(entregado, 'CANCELADO')).toEqual({ estado: 'CANCELADO' })
   })
 })
 
@@ -83,6 +95,20 @@ describe('consecuencias (CU-26)', () => {
     expect(consecuencias(conCatalogo, 'CANCELADO')).toContain('Vuelven 3 unidades al stock del catálogo.')
     const cancelado = { ...conCatalogo, estado: 'CANCELADO' as const }
     expect(consecuencias(cancelado, 'INICIADO')[0]).toBe('Se vuelven a descontar 3 unidades del stock del catálogo. Si no alcanza, el pedido no cambia.')
+  })
+
+  it('a No recibido: el vendedor debe el envío, y el viaje ya pagado al delivery no se deshace (CU-34)', () => {
+    const pagado = { ...entregado, tercerizado: true, pagoDelivery: 20000, pagoDeliveryAt: '2026-12-21T15:00:00.000Z' }
+    const textos = consecuencias(pagado, 'NO_RECIBIDO').join(' ')
+    expect(textos).toContain('El vendedor debe solo el envío (40.000 Gs)')
+    expect(textos).toContain('Se deshace el pago al vendedor')
+    expect(textos).not.toContain('Se deshace el pago del envío')
+
+    // Quitarle el viaje a uno ya marcado: el stock había vuelto al cancelarlo, no se mueve de nuevo.
+    const noRecibido = makePedido({ estado: 'CANCELADO', repartidorId: ids.REPARTIDOR, noRecibidoAt: '2026-12-20T15:00:00.000Z', productos: [catalogo] })
+    const quitar = consecuencias(noRecibido, 'CANCELADO').join(' ')
+    expect(quitar).toContain('Al vendedor se le deja de cobrar el envío del viaje (40.000 Gs).')
+    expect(quitar).not.toContain('stock')
   })
 
   it('volver a Entregado solo corrige la fecha; entregar usa la fecha elegida (día de Paraguay)', () => {

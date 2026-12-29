@@ -64,18 +64,19 @@ export function RepartidorDetallePage() {
 const enlace = (repartidorId: string, filtro: Record<string, string> = {}) => `/admin/pedidos?${new URLSearchParams({ repartidorId, ...filtro })}`
 
 function Contadores({ repartidorId, conteo, rango }: { repartidorId: string; conteo: ConteoRepartidor; rango: { desde?: string; hasta?: string } }) {
-  const { asignados, tomados, entregados, cancelados } = conteo
+  const { asignados, tomados, entregados, noRecibidos, cancelados } = conteo
   const pendientes = asignados + tomados
   const conFechas = (filtro: Record<string, string> = {}) =>
     enlace(repartidorId, { ...filtro, ...(rango.desde ? { desde: rango.desde } : {}), ...(rango.hasta ? { hasta: rango.hasta } : {}) })
   return (
     <ul className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-      <Contador label="Total" valor={pendientes + entregados + cancelados} to={conFechas()} nota="Todos los que tiene a su nombre" />
+      <Contador label="Total" valor={pendientes + entregados + noRecibidos + cancelados} to={conFechas()} nota="Todos los que tiene a su nombre" />
       <Contador label="Pendientes" valor={pendientes} to={conFechas({ activos: 'true' })} nota="Asignados + tomados" />
       <Contador label="Asignados" valor={asignados} to={conFechas({ estado: 'ASIGNADO' })} nota="Todavía sin retirar" />
       <Contador label="Tomados" valor={tomados} to={conFechas({ estado: 'TOMADO' })} nota="Los está llevando" />
       <Contador label="Entregados" valor={entregados} to={conFechas({ estado: 'ENTREGADO' })} />
-      <Contador label="Cancelados" valor={cancelados} to={conFechas({ estado: 'CANCELADO' })} nota="Incluye los devueltos" />
+      <Contador label="No recibidos" valor={noRecibidos} to={conFechas({ estado: 'NO_RECIBIDO' })} nota="Hizo el viaje" />
+      <Contador label="Cancelados" valor={cancelados} to={conFechas({ estado: 'CANCELADO' })} />
     </ul>
   )
 }
@@ -98,7 +99,7 @@ function Cuentas({ repartidorId, tercerizado }: { repartidorId: string; terceriz
         ) : undefined
       }
     >
-      <p className="-mt-2 mb-4 text-sm text-gris">Pedidos entregados, de todas las fechas.</p>
+      <p className="-mt-2 mb-4 text-sm text-gris">Pedidos entregados y viajes no recibidos, de todas las fechas.</p>
       {query.isPending ? (
         <PageLoader />
       ) : query.isError ? (
@@ -116,7 +117,7 @@ function Cuentas({ repartidorId, tercerizado }: { repartidorId: string; terceriz
             <Contador
               label="Envíos por pagarle"
               valor={pagar.pedidos}
-              to={enlace(repartidorId, { estado: 'ENTREGADO', envioPagado: 'false' })}
+              to={enlace(repartidorId, { envioPagado: 'false' })}
               nota={pagar.sinTarifa > 0 ? `${formatGs(pagar.monto)} · ${pagar.sinTarifa} sin tarifa` : formatGs(pagar.monto)}
               destacado={pagar.pedidos > 0}
             />

@@ -38,7 +38,10 @@ export function AsignarDeliveryDialog({ pedido, repartidores, onAsignado, onClos
   const asignar = useAsignarPedido()
   const [elegido, setElegido] = useState(pedido.repartidorId ?? '')
   const tomado = pedido.estado === 'TOMADO'
+  const noRecibido = Boolean(pedido.noRecibidoAt)
   const entregado = pedido.estado === 'ENTREGADO'
+  // Alguien hizo el viaje: puede ser otro, pero no nadie.
+  const necesitaDelivery = entregado || noRecibido
   const cambia = elegido !== (pedido.repartidorId ?? '')
   const nuevo = repartidores.find((usuario) => usuario._id === elegido)
   // CU-28: sin tarifa se puede asignar igual, pero no se sabría cuánto pagarle.
@@ -82,7 +85,7 @@ export function AsignarDeliveryDialog({ pedido, repartidores, onAsignado, onClos
       title={`${pedido.repartidorId ? 'Cambiar' : 'Asignar'} delivery · ${codigoPedido(pedido)}`}
       description={
         actual
-          ? `Hoy lo tiene ${actual.nombre}${situacion[pedido.estado]}.`
+          ? `Hoy lo tiene ${actual.nombre}${noRecibido ? ' (hizo el viaje y el cliente no lo recibió)' : situacion[pedido.estado]}.`
           : 'Elegí quién lleva este pedido. Solo ese delivery lo va a ver y lo toma al retirarlo.'
       }
       footer={
@@ -90,7 +93,7 @@ export function AsignarDeliveryDialog({ pedido, repartidores, onAsignado, onClos
           <Button variant="secondary" onClick={onClose} disabled={asignar.isPending}>
             Volver
           </Button>
-          <Button onClick={confirmar} loading={asignar.isPending} disabled={entregado && !elegido}>
+          <Button onClick={confirmar} loading={asignar.isPending} disabled={necesitaDelivery && !elegido}>
             Guardar
           </Button>
         </>
@@ -100,7 +103,7 @@ export function AsignarDeliveryDialog({ pedido, repartidores, onAsignado, onClos
         <Field label="Delivery">
           {(a11y) => (
             <Select {...a11y} value={elegido} onChange={(event) => setElegido(event.target.value)} disabled={asignar.isPending}>
-              {(!entregado || !pedido.repartidorId) && <option value="">{entregado ? 'Elegí un delivery' : 'Sin asignar'}</option>}
+              {(!necesitaDelivery || !pedido.repartidorId) && <option value="">{necesitaDelivery ? 'Elegí un delivery' : 'Sin asignar'}</option>}
               {opciones.map((usuario) => (
                 <option key={usuario._id} value={usuario._id}>
                   {usuario.nombre}

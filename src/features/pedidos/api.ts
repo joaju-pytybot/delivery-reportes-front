@@ -9,9 +9,9 @@ export type Transicion = 'tomar' | 'entregar' | 'cancelar'
 
 /**
  * Body de una transición: al entregar, cómo se cobró (CU-08), pago directo o monto transferido;
- * al cancelar, el motivo (CU-25, obligatorio para los tres roles). Tomar no lleva body.
+ * al cancelar, el motivo (CU-25, obligatorio para los tres roles) y, si el delivery fue y no se lo recibieron, `viajeHecho` (CU-34). Tomar no lleva body.
  */
-export type TransicionBody = { pagoDirectoVendedor: boolean } | { montoTransferencia: number } | { motivo: string }
+export type TransicionBody = { pagoDirectoVendedor: boolean } | { montoTransferencia: number } | { motivo: string; viajeHecho?: true }
 
 /**
  * CU-26 (solo ADMIN): pasar el pedido a cualquier estado, con el motivo. `fecha` (YYYY-MM-DD) solo
@@ -21,6 +21,8 @@ export interface CambioEstadoBody {
   estado: Estado
   motivo: string
   fecha?: string
+  /** Solo con CANCELADO (CU-34): el delivery hizo el viaje (true) o no (false, para corregir uno marcado). */
+  viajeHecho?: boolean
 }
 
 /** Traduce los filtros de UI (días calendario) al contrato de la API (ISO con offset, [desde, hasta)). */
@@ -32,7 +34,9 @@ export function toListQuery({ desde, hasta, estado, ...rest }: PedidoFiltros) {
       ? { estado: 'INICIADO' as const, enRevision: true }
       : estado === 'SIN_ASIGNAR' || estado === 'ASIGNADO'
         ? { estado: 'INICIADO' as const, sinAsignar: estado === 'SIN_ASIGNAR' }
-        : { estado }),
+        : estado === 'NO_RECIBIDO'
+          ? { estado: 'CANCELADO' as const, noRecibido: true }
+          : { estado }),
     desde: desde ? inicioDiaISO(desde) : undefined,
     hasta: hasta ? finDiaExclusivoISO(hasta) : undefined,
   }
@@ -76,9 +80,9 @@ export interface ResumenVendedor {
   /** CU-31: lo que se le cobra por cada pedido nuevo. `personalizado`: un admin le puso su propio monto. No viene en APIs anteriores. */
   fulfillment?: { porPedido: number; porDefecto: number; personalizado: boolean }
   /** Según las fechas elegidas (fecha del pedido). */
-  pedidos: { creados: number; enCurso: number; entregados: number; cancelados: number }
+  pedidos: { creados: number; enCurso: number; entregados: number; cancelados: number; /** CU-34; no están en `cancelados`. */ noRecibidos?: number }
   /** De todos sus entregados, sin importar las fechas. `sinSaldo`: los que no entran en Saldos (CU-23). */
-  pagos: { entregados: number; pagados: number; porPagar: number; sinSaldo: number }
+  pagos: { entregados: number; pagados: number; porPagar: number; sinSaldo: number; /** CU-34: envíos que todavía debe. */ noRecibidosPorPagar?: number }
 }
 
 /** Pedidos que un delivery tiene a su nombre, por estado, según las fechas elegidas (fecha del pedido). */
@@ -86,14 +90,21 @@ export interface ConteoRepartidor {
   asignados: number
   tomados: number
   entregados: number
+  noRecibidos: number
   cancelados: number
 }
 
 /** La API no tiene un resumen por delivery como el del vendedor: se usa el total del listado de cada estado. */
 async function contarPorRepartidor(repartidorId: string, rango: RangoFechas): Promise<ConteoRepartidor> {
-  const contar = async (estado: Estado) => (await pedidosApi.list({ ...rango, repartidorId, estado, limite: 1 })).total
-  const [asignados, tomados, entregados, cancelados] = await Promise.all([contar('INICIADO'), contar('TOMADO'), contar('ENTREGADO'), contar('CANCELADO')])
-  return { asignados, tomados, entregados, cancelados }
+  const contar = async (filtro: Pick<PedidoFiltros, 'estado' | 'noRecibido'>) => (await pedidosApi.list({ ...rango, repartidorId, ...filtro, limite: 1 })).total
+  const [asignados, tomados, entregados, noRecibidos, cancelados] = await Promise.all([
+    contar({ estado: 'INICIADO' }),
+    contar({ estado: 'TOMADO' }),
+    contar({ estado: 'ENTREGADO' }),
+    contar({ estado: 'NO_RECIBIDO' }),
+    contar({ estado: 'CANCELADO', noRecibido: false }),
+  ])
+  return { asignados, tomados, entregados, noRecibidos, cancelados }
 }
 
 /** Un pedido de la lista de duplicados: solo lo que hace falta para compararlo con los otros. */

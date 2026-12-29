@@ -25,6 +25,9 @@ describe('envío de un tercerizado (CU-28)', () => {
     expect(puedePagarse(entregado({ pagoDelivery: 0 }))).toBe(true)
     expect(puedePagarse(entregado({ pagoDelivery: null }))).toBe(false)
     expect(esEnvioTercerizado(entregado({ tercerizado: false }))).toBe(false)
+    // CU-34: si el cliente no lo recibió, el viaje se paga igual; un cancelado común, no.
+    expect(esEnvioTercerizado(entregado({ estado: 'CANCELADO', noRecibidoAt: '2026-12-20T15:00:00.000Z' }))).toBe(true)
+    expect(esEnvioTercerizado(entregado({ estado: 'CANCELADO' }))).toBe(false)
   })
 
   it('avisa que cambiar el estado deshace el pago, y lo muestra en el historial', () => {
@@ -59,7 +62,7 @@ describe('pantalla Deliverys con tercerizados', () => {
     const { user } = renderApp('/admin/deliverys', admin)
     expect(await screen.findByText('100.000 Gs')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Ver 6 envíos sin pagar de Carlos Gómez' })).toHaveAttribute(
-      'href', `/admin/pedidos?estado=ENTREGADO&envioPagado=false&repartidorId=${delivery._id}`)
+      'href', `/admin/pedidos?envioPagado=false&repartidorId=${delivery._id}`)
     expect(screen.getByText(/1 pedido no suma/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Marcar como pagado/ }))

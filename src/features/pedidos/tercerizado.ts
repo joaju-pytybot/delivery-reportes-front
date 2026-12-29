@@ -1,9 +1,10 @@
 import type { Pedido } from './types'
 
-type Envio = Pick<Pedido, 'estado' | 'tercerizado' | 'pagoDelivery' | 'costoDelivery'>
+type Envio = Pick<Pedido, 'estado' | 'noRecibidoAt' | 'tercerizado' | 'pagoDelivery' | 'costoDelivery'>
 
-/** CU-28: entregado por un delivery tercerizado, a quien la empresa le paga el envío aparte de la rendición. */
-export const esEnvioTercerizado = (pedido: Envio) => pedido.estado === 'ENTREGADO' && Boolean(pedido.tercerizado)
+/** CU-28: lo llevó un delivery tercerizado, a quien la empresa le paga el viaje aparte de la rendición, lo hayan recibido o no (CU-34). */
+export const esEnvioTercerizado = (pedido: Envio) =>
+  (pedido.estado === 'ENTREGADO' || Boolean(pedido.noRecibidoAt)) && Boolean(pedido.tercerizado)
 
 /** Tiene un monto para pagar: sin tarifa en la zona, la API no lo deja marcar como pagado. */
 export const puedePagarse = (pedido: Envio) => esEnvioTercerizado(pedido) && typeof pedido.pagoDelivery === 'number'

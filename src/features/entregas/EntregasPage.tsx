@@ -41,7 +41,7 @@ const tabs: Record<Tab, { label: string; estado: Estado; vacio: string; detalle:
     label: 'Cancelados',
     estado: 'CANCELADO',
     vacio: 'No tenés pedidos cancelados',
-    detalle: 'Los pedidos tuyos que se cancelen (por vos, el vendedor o el admin) quedan registrados acá.',
+    detalle: 'Los pedidos tuyos que el cliente no reciba o que se cancelen (por vos, el vendedor o el admin) quedan registrados acá.',
   },
 }
 

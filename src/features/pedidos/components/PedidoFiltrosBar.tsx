@@ -38,8 +38,9 @@ export function PedidoFiltrosBar({ filtros, onChange, onLimpiar, activos, vended
                 const estado = (event.target.value || undefined) as EstadoVisible | undefined
                 onChange({
                   estado,
-                  // La rendición y el pago al tercerizado solo aplican a entregados: otro estado los quita.
-                  ...(estado && estado !== 'ENTREGADO' ? { rendido: undefined, envioPagado: undefined } : {}),
+                  // La rendición solo aplica a entregados; el pago al tercerizado, también a los no recibidos. Otro estado los quita.
+                  ...(estado && estado !== 'ENTREGADO' ? { rendido: undefined } : {}),
+                  ...(estado && estado !== 'ENTREGADO' && estado !== 'NO_RECIBIDO' ? { envioPagado: undefined } : {}),
                   // El filtro de delivery no puede contradecir al estado.
                   ...(sinDelivery(estado) ? { repartidorId: undefined } : {}),
                   ...(estado === 'ASIGNADO' || estado === 'EN_REVISION' ? { sinAsignar: undefined } : {}),
@@ -142,7 +143,9 @@ export function PedidoFiltrosBar({ filtros, onChange, onLimpiar, activos, vended
                 value={filtros.envioPagado === undefined ? '' : String(filtros.envioPagado)}
                 onChange={(event) => {
                   const value = event.target.value
-                  onChange(value ? { envioPagado: value === 'true', estado: 'ENTREGADO', activos: undefined } : { envioPagado: undefined })
+                  // Sin estado trae los entregados y los no recibidos: se paga el viaje.
+                  const estado = filtros.estado === 'ENTREGADO' || filtros.estado === 'NO_RECIBIDO' ? filtros.estado : undefined
+                  onChange(value ? { envioPagado: value === 'true', estado, activos: undefined } : { envioPagado: undefined })
                 }}
               >
                 <option value="">Todos</option>

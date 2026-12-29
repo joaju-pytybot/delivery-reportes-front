@@ -9,7 +9,7 @@ import { API, server } from '@/test/server'
 
 const delivery = makeUsuario('REPARTIDOR')
 const ruta = `/admin/usuarios/deliverys/${delivery._id}`
-const totales: Record<string, number> = { INICIADO: 2, TOMADO: 1, ENTREGADO: 30, CANCELADO: 4 }
+const totales: Record<string, number> = { INICIADO: 2, TOMADO: 1, ENTREGADO: 30, CANCELADO: 4, NO_RECIBIDO: 2 }
 
 /** API con los totales por estado; devuelve las consultas de pedidos recibidas. */
 function simular({ usuario = {}, carga }: { usuario?: Partial<Usuario>; carga?: Partial<CargaDelivery> } = {}) {
@@ -20,7 +20,7 @@ function simular({ usuario = {}, carga }: { usuario?: Partial<Usuario>; carga?: 
     http.get(`${API}/pedidos`, ({ request }) => {
       const query = new URL(request.url).searchParams
       consultas.push(query)
-      return HttpResponse.json({ datos: [], total: totales[query.get('estado')!], pagina: 1, limite: 1 })
+      return HttpResponse.json({ datos: [], total: totales[query.get('noRecibido') === 'true' ? 'NO_RECIBIDO' : query.get('estado')!], pagina: 1, limite: 1 })
     }),
     http.get(`${API}/pedidos/resumen-deliverys`, () =>
       HttpResponse.json({ datos: carga ? [{ ...vacio, repartidorId: delivery._id, nombre: delivery.nombre, activo: true, ...carga }] : [], sinAsignar: vacio }),
@@ -45,12 +45,15 @@ describe('detalle de un delivery', () => {
     renderApp(ruta, { usuario: makeUsuario('ADMIN') })
 
     const pedidos = `/admin/pedidos?repartidorId=${ids.REPARTIDOR}`
-    expect(await screen.findByRole('link', { name: 'Total: 37' })).toHaveAttribute('href', pedidos)
+    expect(await screen.findByRole('link', { name: 'Total: 39' })).toHaveAttribute('href', pedidos)
     expect(screen.getByRole('link', { name: 'Pendientes: 3' })).toHaveAttribute('href', `${pedidos}&activos=true`)
     expect(screen.getByRole('link', { name: 'Asignados: 2' })).toHaveAttribute('href', `${pedidos}&estado=ASIGNADO`)
     expect(screen.getByRole('link', { name: 'Tomados: 1' })).toHaveAttribute('href', `${pedidos}&estado=TOMADO`)
     expect(screen.getByRole('link', { name: 'Entregados: 30' })).toHaveAttribute('href', `${pedidos}&estado=ENTREGADO`)
     expect(screen.getByRole('link', { name: 'Cancelados: 4' })).toHaveAttribute('href', `${pedidos}&estado=CANCELADO`)
+    expect(screen.getByRole('link', { name: 'No recibidos: 2' })).toHaveAttribute('href', `${pedidos}&estado=NO_RECIBIDO`)
+    // Los no recibidos también son cancelados para la API: se piden aparte para no contarlos dos veces.
+    expect(consultas.filter((query) => query.get('estado') === 'CANCELADO').map((query) => query.get('noRecibido')).sort()).toEqual(['false', 'true'])
     expect(await screen.findByRole('link', { name: 'Sin rendir: 5' })).toHaveAttribute('href', `${pedidos}&estado=ENTREGADO&rendido=false`)
     expect(screen.queryByText('Envíos por pagarle')).not.toBeInTheDocument()
     expect(consultas.every((query) => query.get('repartidorId') === ids.REPARTIDOR)).toBe(true)
@@ -76,7 +79,7 @@ describe('detalle de un delivery', () => {
     renderApp(ruta, { usuario: makeUsuario('ADMIN') })
     expect(await screen.findByRole('link', { name: 'Envíos por pagarle: 3' })).toHaveAttribute(
       'href',
-      `/admin/pedidos?repartidorId=${ids.REPARTIDOR}&estado=ENTREGADO&envioPagado=false`,
+      `/admin/pedidos?repartidorId=${ids.REPARTIDOR}&envioPagado=false`,
     )
     expect(screen.getByText(/1 sin tarifa/)).toBeInTheDocument()
   })

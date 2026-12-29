@@ -68,10 +68,11 @@ function Contadores({ vendedorId, pedidos, rango }: { vendedorId: string; pedido
     return `/admin/pedidos?${params}`
   }
   return (
-    <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <ul className="grid grid-cols-2 gap-3 lg:grid-cols-5">
       <Contador label="Creados" valor={pedidos.creados} to={enlace()} />
       <Contador label="En curso" valor={pedidos.enCurso} to={enlace({ activos: 'true' })} />
       <Contador label="Entregados" valor={pedidos.entregados} to={enlace({ estado: 'ENTREGADO' })} />
+      <Contador label="No recibidos" valor={pedidos.noRecibidos ?? 0} to={enlace({ estado: 'NO_RECIBIDO' })} />
       <Contador label="Cancelados" valor={pedidos.cancelados} to={enlace({ estado: 'CANCELADO' })} />
     </ul>
   )
@@ -79,11 +80,12 @@ function Contadores({ vendedorId, pedidos, rango }: { vendedorId: string; pedido
 
 /** Lo que ya se le pagó y lo que falta, de todas las fechas: un filtro no puede esconder una deuda vieja. */
 function Pagos({ vendedorId, pagos }: { vendedorId: string; pagos: ResumenVendedor['pagos'] }) {
+  const envios = pagos.noRecibidosPorPagar ?? 0
   return (
     <CardSection
       title="Pagos al vendedor"
       action={
-        pagos.porPagar > 0 ? (
+        pagos.porPagar + envios > 0 ? (
           <ButtonLink size="sm" to={`/admin/saldos/${vendedorId}`}>
             Ver saldo
           </ButtonLink>
@@ -98,6 +100,7 @@ function Pagos({ vendedorId, pagos }: { vendedorId: string; pagos: ResumenVended
       <ul className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <Contador label="Por pagar" valor={pagos.porPagar} to={`/admin/saldos/${vendedorId}`} destacado={pagos.porPagar > 0} />
         <Contador label="Pagados" valor={pagos.pagados} to={`/admin/saldos/${vendedorId}?tab=liquidados`} />
+        {envios > 0 && <Contador label="No recibidos por cobrarle" valor={envios} to={`/admin/saldos/${vendedorId}`} nota="Debe el envío" destacado />}
         {pagos.sinSaldo > 0 && <Contador label="Fuera de Saldos" valor={pagos.sinSaldo} nota="Sin productos del catálogo" />}
       </ul>
     </CardSection>

@@ -32,6 +32,9 @@ export interface Seleccion {
 
 const puedeAsignarse = (pedido: Pedido) => (pedido.estado === 'INICIADO' && !pedido.enRevision) || pedido.estado === 'TOMADO'
 
+/** De uno no recibido no se cobró nada: queda el envío, a cargo del vendedor (CU-34). */
+const aRendir = (pedido: Pedido) => (pedido.noRecibidoAt ? -pedido.costoDelivery : pedido.montoARendir)
+
 function EstadoRendicion({ pedido }: { pedido: Pedido }) {
   if (!puedeRendirse(pedido)) return null
   return pedido.rendidoAt ? (
@@ -77,7 +80,7 @@ export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreReparti
                 <div className="tabular grid grid-cols-3 gap-2 rounded-xl bg-crema/60 px-3 py-2 text-xs">
                   <Monto label="Venta" valor={pedido.totalVenta} />
                   <Monto label="Delivery" valor={pedido.costoDelivery} />
-                  <Monto label="A rendir" valor={pedido.montoARendir} destacado />
+                  <Monto label="A rendir" valor={aRendir(pedido)} destacado />
                 </div>
                 <MotivoCancelacion pedido={pedido} compacto />
                 {nombreRepartidor && pedido.repartidorId && (
@@ -185,7 +188,7 @@ export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreReparti
                 )}
                 <td className={cn(celda, 'tabular text-right whitespace-nowrap', compacta && 'hidden xl:table-cell')}>{formatGsCorto(pedido.totalVenta)}</td>
                 <td className={cn(celda, 'tabular text-right whitespace-nowrap', compacta && 'hidden xl:table-cell')}>{formatGsCorto(pedido.costoDelivery)}</td>
-                <td className={cn(celda, 'tabular text-right font-semibold whitespace-nowrap text-cafe')}>{formatGsCorto(pedido.montoARendir)}</td>
+                <td className={cn(celda, 'tabular text-right font-semibold whitespace-nowrap text-cafe')}>{formatGsCorto(aRendir(pedido))}</td>
                 <td className={celda}>
                   <span className="flex flex-wrap items-center gap-1">
                     <EstadoBadge pedido={pedido} />

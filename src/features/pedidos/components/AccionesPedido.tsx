@@ -57,7 +57,7 @@ export function AccionesPedido({ pedido, usuario, editarPath }: { pedido: Pedido
       )}
       {puede.cancelar && (
         <Button block variant="danger" onClick={() => pedir(pedido, 'cancelar')}>
-          Cancelar pedido
+          {pedido.estado === 'TOMADO' ? 'No se pudo entregar' : 'Cancelar pedido'}
         </Button>
       )}
       {dialogo}

@@ -1,11 +1,21 @@
 import type { Pedido } from '@/features/pedidos/types'
 
-/** Saldo de un pedido entregado: lo que hay que rendir menos lo que se le debe a la empresa por el catálogo y el fulfillment. */
-export function saldoPedido(pedido: Pick<Pedido, 'montoARendir' | 'totalCostoCatalogo' | 'costoFulfillment'>) {
+/**
+ * Saldo de un pedido entregado: lo que hay que rendir menos lo que se le debe a la empresa por el catálogo y el fulfillment.
+ * De uno no recibido (CU-34) el vendedor debe solo el envío.
+ */
+export function saldoPedido(pedido: Pick<Pedido, 'montoARendir' | 'totalCostoCatalogo' | 'costoFulfillment' | 'costoDelivery' | 'noRecibidoAt'>) {
+  if (pedido.noRecibidoAt) return -pedido.costoDelivery
   return pedido.montoARendir - (pedido.totalCostoCatalogo ?? 0) - (pedido.costoFulfillment ?? 0)
 }
 
 export const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
+
+/** Cuántos pedidos forman un saldo: "2 pedidos entregados" o, si alguno no se recibió, "3 pedidos (1 no recibido)". */
+export function pedidosDelSaldo({ pedidos, noRecibidos = 0 }: { pedidos: number; noRecibidos?: number }) {
+  if (!noRecibidos) return plural(pedidos, 'pedido entregado', 'pedidos entregados')
+  return `${plural(pedidos, 'pedido', 'pedidos')} (${plural(noRecibidos, 'no recibido', 'no recibidos')})`
+}
 
 /** Cómo leer un saldo según quién mira: el admin habla del vendedor; el vendedor, de sí mismo. */
 export function sentidoSaldo(saldo: number, quien: 'admin' | 'vendedor') {
@@ -14,9 +24,10 @@ export function sentidoSaldo(saldo: number, quien: 'admin' | 'vendedor') {
   return 'Al día'
 }
 
-/** El pedido se entregó después del corte del reporte: no entra en "Marcar como pagado". */
-export function despuesDelCorte(pedido: Pick<Pedido, 'entregadoAt'>, hasta: string) {
-  return Boolean(pedido.entregadoAt) && new Date(pedido.entregadoAt!).getTime() >= new Date(hasta).getTime()
+/** El pedido se entregó (o volvió sin recibirse) después del corte del reporte: no entra en "Marcar como pagado". */
+export function despuesDelCorte(pedido: Pick<Pedido, 'entregadoAt' | 'noRecibidoAt'>, hasta: string) {
+  const cierre = pedido.noRecibidoAt ?? pedido.entregadoAt
+  return Boolean(cierre) && new Date(cierre!).getTime() >= new Date(hasta).getTime()
 }
 
 export interface Pago {

@@ -7,13 +7,14 @@ const OTRO = 'OTRO'
 interface Props {
   /** El texto que se guarda: el motivo elegido o lo escrito en "Otro". Vacío mientras falta. */
   value: string
+  motivos?: readonly string[]
   onChange: (motivo: string) => void
   disabled?: boolean
   autoFocus?: boolean
 }
 
-/** Motivo de la cancelación (CU-25): uno de los habituales o, con "Otro", texto libre. */
-export function MotivoCancelacionField({ value, onChange, disabled, autoFocus }: Props) {
+/** Motivo de la cancelación (CU-25): uno de los habituales (`motivos`) o, con "Otro", texto libre. */
+export function MotivoCancelacionField({ value, motivos = MOTIVOS_CANCELACION, onChange, disabled, autoFocus }: Props) {
   const [opcion, setOpcion] = useState(() => (!value || esMotivoPredefinido(value) ? value : OTRO))
 
   function elegir(nueva: string) {
@@ -29,7 +30,7 @@ export function MotivoCancelacionField({ value, onChange, disabled, autoFocus }:
             <option value="" disabled>
               Elegí un motivo
             </option>
-            {MOTIVOS_CANCELACION.map((motivo) => (
+            {motivos.map((motivo) => (
               <option key={motivo}>{motivo}</option>
             ))}
             <option value={OTRO}>Otro</option>

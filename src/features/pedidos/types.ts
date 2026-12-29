@@ -3,9 +3,10 @@ export type Estado = (typeof ESTADOS)[number]
 
 /**
  * Lo que ve el usuario. La API guarda INICIADO con o sin delivery, o retenido; en pantalla son pasos distintos:
- * "En revisión" (CU-33), "Sin asignar" y "Asignado". Ver `estadoVisible`.
+ * "En revisión" (CU-33), "Sin asignar" y "Asignado". CANCELADO también se separa: "No recibido" es cuando el
+ * delivery hizo el viaje (CU-34). Ver `estadoVisible`.
  */
-export const ESTADOS_VISIBLES = ['EN_REVISION', 'SIN_ASIGNAR', 'ASIGNADO', 'TOMADO', 'ENTREGADO', 'CANCELADO'] as const
+export const ESTADOS_VISIBLES = ['EN_REVISION', 'SIN_ASIGNAR', 'ASIGNADO', 'TOMADO', 'ENTREGADO', 'NO_RECIBIDO', 'CANCELADO'] as const
 export type EstadoVisible = (typeof ESTADOS_VISIBLES)[number]
 
 /** Etiquetas visibles de cada estado: cambiar aquí si el negocio prefiere otros nombres. */
@@ -15,14 +16,16 @@ export const estadoLabels: Record<EstadoVisible, string> = {
   ASIGNADO: 'Asignado',
   TOMADO: 'Tomado',
   ENTREGADO: 'Entregado',
+  NO_RECIBIDO: 'No recibido',
   CANCELADO: 'Cancelado',
 }
 
 /** Lo que decide el estado que se muestra. */
-type ConEstado = Pick<Pedido, 'estado' | 'repartidorId' | 'enRevision'>
+type ConEstado = Pick<Pedido, 'estado' | 'repartidorId' | 'enRevision' | 'noRecibidoAt'>
 
 /** Única regla para pasar del estado de la API al que se muestra. */
-export function estadoVisible({ estado, repartidorId, enRevision }: ConEstado): EstadoVisible {
+export function estadoVisible({ estado, repartidorId, enRevision, noRecibidoAt }: ConEstado): EstadoVisible {
+  if (estado === 'CANCELADO' && noRecibidoAt) return 'NO_RECIBIDO'
   if (estado !== 'INICIADO') return estado
   if (enRevision) return 'EN_REVISION'
   return repartidorId ? 'ASIGNADO' : 'SIN_ASIGNAR'
@@ -94,6 +97,11 @@ export interface CambioPedido {
   estadoAnterior?: Estado
   estadoNuevo?: Estado
   motivo?: string
+  /** CU-34: si antes y después del cambio figuraba como no recibido. Solo vienen cuando alguno lo es. */
+  noRecibidoAnterior?: boolean
+  noRecibidoNuevo?: boolean
+  /** El motivo que tenía la cancelación, si solo cambió lo del viaje. */
+  motivoAnterior?: string
   entregadoAtAnterior?: string
   rendicionDeshecha?: CierreDeshecho
   liquidacionDeshecha?: CierreDeshecho
@@ -175,6 +183,11 @@ export interface Pedido {
   /** Quién canceló (id y nombre); null o ausente en los cancelados viejos. */
   canceladoPor?: string | null
   canceladoPorNombre?: string
+  /**
+   * CU-34, solo en CANCELADO: el delivery fue hasta el cliente y no se lo recibieron. El vendedor debe el envío
+   * (costoDelivery) y nada más; al tercerizado se le paga el viaje.
+   */
+  noRecibidoAt?: string | null
   /** Cuándo el delivery rindió lo que cobró (CU-18); null mientras está pendiente. */
   rendidoAt?: string | null
   rendidoPor?: string | null
@@ -222,12 +235,14 @@ export type UpdatePedidoPayload = Partial<Omit<CreatePedidoPayload, 'vendedorId'
 
 /** Filtros de listado. `desde`/`hasta` son fechas calendario (YYYY-MM-DD) inclusivas. */
 export interface PedidoFiltros {
-  /** EN_REVISION, SIN_ASIGNAR y ASIGNADO se traducen a INICIADO + enRevision o sinAsignar al llamar a la API (`toListQuery`). */
+  /** NO_RECIBIDO se traduce a CANCELADO + noRecibido; CANCELADO solo los trae todos. EN_REVISION, SIN_ASIGNAR y ASIGNADO se traducen a INICIADO + enRevision o sinAsignar al llamar a la API (`toListQuery`). */
   estado?: Estado | EstadoVisible
   numero?: number
   zonaId?: string
   /** Solo en curso: INICIADO (asignado o no) o TOMADO. */
   activos?: boolean
+  /** CU-34: solo los no recibidos (true) o el resto (false). */
+  noRecibido?: boolean
   /** Solo los que no tienen delivery; la API lo ignora si viene repartidorId. */
   sinAsignar?: boolean
   desde?: string
@@ -236,9 +251,9 @@ export interface PedidoFiltros {
   repartidorId?: string
   /** Solo ADMIN (CU-18): entregados ya rendidos (true) o pendientes de rendir (false). */
   rendido?: boolean
-  /** Solo ADMIN (CU-28): entregados por tercerizados con su envío ya pagado (true) o sin pagar (false). */
+  /** Solo ADMIN (CU-28): viajes de tercerizados con su envío ya pagado (true) o sin pagar (false). */
   envioPagado?: boolean
-  /** CU-23: entregados con el saldo ya liquidado al vendedor (true) o pendiente (false). */
+  /** CU-23: entregados y no recibidos con el saldo ya liquidado al vendedor (true) o pendiente (false). */
   liquidado?: boolean
   pagina?: number
   limite?: number

@@ -140,31 +140,37 @@ export function PedidoDetalle({
           <dl className="tabular space-y-2.5 text-sm">
             <Fila label="Total de la venta" valor={formatGs(pedido.totalVenta)} />
             <Fila label={etiquetaDelivery(cobraEnvioAparte(pedido))} valor={formatGs(pedido.costoDelivery)} />
-            {!pedido.pagoDirectoVendedor && (pedido.montoTransferencia ?? 0) > 0 && (
-              <Fila label="Transferido al vendedor" valor={formatGs(pedido.montoTransferencia ?? 0)} />
-            )}
-            <div className="flex justify-between gap-3 border-t border-linea pt-2.5">
-              <dt className="font-semibold">El delivery cobra</dt>
-              <dd className="font-extrabold text-azul-900">{formatGs(pedido.montoTotal)}</dd>
-            </div>
-            {pedido.estado === 'ENTREGADO' ? <CobroEntregado pedido={pedido} /> : pedido.pagoDirectoVendedor && <NoCobrar />}
-            <div className="rounded-lg bg-cafe-50 px-3 py-2">
-              <div className="flex justify-between gap-3">
-                <dt className="font-semibold text-cafe">A rendir</dt>
-                <dd className="font-extrabold text-cafe">{formatGs(pedido.montoARendir)}</dd>
-              </div>
-            </div>
-            {pedido.totalCosto !== null && pedido.totalCosto !== undefined && (
+            {pedido.noRecibidoAt ? (
+              <NoRecibido pedido={pedido} />
+            ) : (
               <>
-                <Fila label="Costo de los productos" valor={formatGs(pedido.totalCosto)} />
-                {(pedido.costoFulfillment ?? 0) > 0 && <Fila label="Fulfillment" valor={formatGs(pedido.costoFulfillment ?? 0)} />}
-                <div className="flex justify-between gap-3">
-                  <dt className="font-semibold text-exito">Ganancia</dt>
-                  <dd className="font-extrabold text-exito">{formatGs(ganancia(pedido, pedido.totalCosto) ?? 0)}</dd>
+                {!pedido.pagoDirectoVendedor && (pedido.montoTransferencia ?? 0) > 0 && (
+                  <Fila label="Transferido al vendedor" valor={formatGs(pedido.montoTransferencia ?? 0)} />
+                )}
+                <div className="flex justify-between gap-3 border-t border-linea pt-2.5">
+                  <dt className="font-semibold">El delivery cobra</dt>
+                  <dd className="font-extrabold text-azul-900">{formatGs(pedido.montoTotal)}</dd>
                 </div>
+                {pedido.estado === 'ENTREGADO' ? <CobroEntregado pedido={pedido} /> : pedido.pagoDirectoVendedor && <NoCobrar />}
+                <div className="rounded-lg bg-cafe-50 px-3 py-2">
+                  <div className="flex justify-between gap-3">
+                    <dt className="font-semibold text-cafe">A rendir</dt>
+                    <dd className="font-extrabold text-cafe">{formatGs(pedido.montoARendir)}</dd>
+                  </div>
+                </div>
+                {pedido.totalCosto !== null && pedido.totalCosto !== undefined && (
+                  <>
+                    <Fila label="Costo de los productos" valor={formatGs(pedido.totalCosto)} />
+                    {(pedido.costoFulfillment ?? 0) > 0 && <Fila label="Fulfillment" valor={formatGs(pedido.costoFulfillment ?? 0)} />}
+                    <div className="flex justify-between gap-3">
+                      <dt className="font-semibold text-exito">Ganancia</dt>
+                      <dd className="font-extrabold text-exito">{formatGs(ganancia(pedido, pedido.totalCosto) ?? 0)}</dd>
+                    </div>
+                  </>
+                )}
+                {esAdmin && <GananciaEmpresa pedido={pedido} />}
               </>
             )}
-            {esAdmin && <GananciaEmpresa pedido={pedido} />}
             {esAdmin && esEnvioTercerizado(pedido) && <EnvioTercerizado pedido={pedido} />}
           </dl>
         </CardSection>
@@ -181,10 +187,14 @@ export function PedidoDetalle({
             )}
             {pedido.estado === 'CANCELADO' ? (
               <>
-                <Hito label="Cancelado" valor={formatFechaHora(pedido.canceladoAt)} hecho cancelado />
+                {pedido.noRecibidoAt && pedido.tomadoAt && <Hito label="Tomado" valor={formatFechaHora(pedido.tomadoAt)} hecho />}
+                <Hito label={pedido.noRecibidoAt ? 'No recibido' : 'Cancelado'} valor={formatFechaHora(pedido.noRecibidoAt ?? pedido.canceladoAt)} hecho cancelado />
                 <li>
                   <MotivoCancelacion pedido={pedido} />
                 </li>
+                {esAdmin && esEnvioTercerizado(pedido) && (
+                  <Hito label="Envío pagado al delivery" valor={formatFecha(pedido.pagoDeliveryAt)} hecho={Boolean(pedido.pagoDeliveryAt)} />
+                )}
               </>
             ) : (
               <>
@@ -203,6 +213,19 @@ export function PedidoDetalle({
 
         {esAdmin && pedido.historialCambios?.length ? <HistorialCambios cambios={pedido.historialCambios} /> : null}
       </div>
+    </div>
+  )
+}
+
+/** CU-34: el delivery fue y el cliente no lo recibió. No se cobró nada y queda el envío, a cargo del vendedor. */
+function NoRecibido({ pedido }: { pedido: Pedido }) {
+  return (
+    <div className="rounded-lg bg-peligro-50 px-3 py-2">
+      <div className="flex justify-between gap-3">
+        <dt className="font-semibold text-peligro">Debe el vendedor</dt>
+        <dd className="font-extrabold text-peligro">{formatGs(pedido.costoDelivery)}</dd>
+      </div>
+      <p className="mt-0.5 text-xs text-gris">Solo el envío: el delivery hizo el viaje y no cobró nada.</p>
     </div>
   )
 }

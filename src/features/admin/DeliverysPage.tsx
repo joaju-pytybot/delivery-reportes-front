@@ -29,7 +29,7 @@ const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno
 const enlacePendientes = (repartidorId: string) => `/admin/pedidos?${new URLSearchParams({ estado: 'ENTREGADO', rendido: 'false', repartidorId })}`
 
 /** CU-28: envíos del tercerizado que todavía no se le pagaron. */
-const enlacePorPagar = (repartidorId: string) => `/admin/pedidos?${new URLSearchParams({ estado: 'ENTREGADO', envioPagado: 'false', repartidorId })}`
+const enlacePorPagar = (repartidorId: string) => `/admin/pedidos?${new URLSearchParams({ envioPagado: 'false', repartidorId })}`
 
 /** CU-14: carga de trabajo de cada delivery por zona, de más a menos pedidos en curso. */
 export function DeliverysPage() {

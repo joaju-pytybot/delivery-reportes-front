@@ -8,7 +8,7 @@ import { Tabs } from '@/components/ui/Tabs'
 import { getErrorMessage } from '@/lib/api/client'
 import { formatFechaHora, formatGs } from '@/lib/format'
 import { useSaldos, type SaldoVendedor } from './api'
-import { plural, sentidoSaldo } from './saldo'
+import { pedidosDelSaldo, plural, sentidoSaldo } from './saldo'
 import { SaldoMonto } from './SaldoMonto'
 
 type Tab = 'pendientes' | 'liquidados'
@@ -24,7 +24,7 @@ export function SaldosPage() {
     <>
       <PageHeader
         title="Saldos de vendedores"
-        description="Por vendedor, sobre sus pedidos entregados con productos del catálogo: lo que hay que rendir menos lo que debe por esos productos y el fulfillment."
+        description="Por vendedor, sobre sus pedidos entregados con productos del catálogo: lo que hay que rendir menos lo que debe por esos productos y el fulfillment. De los no recibidos, debe el envío."
       />
       <div className="mb-5">
         <Tabs
@@ -49,7 +49,7 @@ export function SaldosPage() {
             <Total label={liquidado ? 'Cobrado a vendedores' : 'A cobrar a vendedores'} valor={formatGs(query.data.totales.aCobrar)} tono={query.data.totales.aCobrar ? 'peligro' : 'cero'} />
           </div>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gris">
-            {plural(query.data.totales.pedidos, 'pedido entregado', 'pedidos entregados')}
+            {pedidosDelSaldo({ pedidos: query.data.totales.pedidos, noRecibidos: query.data.datos.reduce((total, fila) => total + (fila.noRecibidos ?? 0), 0) })}
             {liquidado ? '.' : ` hasta el ${formatFechaHora(query.data.hasta)}.`}
             {!liquidado && (
               <Button size="sm" variant="ghost" onClick={() => query.refetch()} loading={query.isFetching}>
@@ -91,7 +91,7 @@ function TablaSaldos({ datos, tab }: { datos: SaldoVendedor[]; tab: Tab }) {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="truncate font-bold text-tinta">{fila.nombre}</p>
-                  <p className="tabular text-xs text-gris">{plural(fila.pedidos, 'pedido entregado', 'pedidos entregados')}</p>
+                  <p className="tabular text-xs text-gris">{pedidosDelSaldo(fila)}</p>
                 </div>
                 <div className="shrink-0 text-right">
                   <SaldoMonto saldo={fila.saldo} className="block text-lg" />
@@ -133,7 +133,10 @@ function TablaSaldos({ datos, tab }: { datos: SaldoVendedor[]; tab: Tab }) {
                     {fila.nombre}
                   </Link>
                 </td>
-                <td className="px-4 py-3 text-right">{fila.pedidos}</td>
+                <td className="px-4 py-3 text-right">
+                  {fila.pedidos}
+                  {fila.noRecibidos ? <span className="block text-xs whitespace-nowrap text-gris">{plural(fila.noRecibidos, 'no recibido', 'no recibidos')}</span> : null}
+                </td>
                 <td className="px-4 py-3 text-right">{formatGs(fila.cobrado)}</td>
                 <td className="px-4 py-3 text-right">{formatGs(fila.delivery)}</td>
                 <td className="px-4 py-3 text-right">{formatGs(fila.montoARendir)}</td>

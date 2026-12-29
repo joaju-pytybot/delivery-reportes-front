@@ -2,12 +2,14 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { pedidoKeys, pedidosApi } from '@/features/pedidos/api'
 import { apiFetch } from '@/lib/api/client'
 
-/** CU-23: lo pendiente (o ya liquidado) de un vendedor, sobre sus pedidos ENTREGADOS. */
+/** CU-23: lo pendiente (o ya liquidado) de un vendedor, sobre sus pedidos entregados y los no recibidos (CU-34). */
 export interface SaldoVendedor {
   vendedorId: string
   nombre: string
   contacto: string
   pedidos: number
+  /** Parte de `pedidos` que el cliente no recibió: el vendedor debe solo el envío. No viene en APIs anteriores. */
+  noRecibidos?: number
   /** Lo que cobró el delivery (montoTotal). */
   cobrado: number
   delivery: number
@@ -57,7 +59,7 @@ export function useSaldos(filtros: SaldosFiltros) {
   return useQuery({ queryKey: saldosKeys.get(filtros), queryFn: () => saldosApi.get(filtros), placeholderData: keepPreviousData })
 }
 
-/** Pedidos que forman el saldo: los entregados del vendedor, pendientes o ya liquidados. */
+/** Pedidos que forman el saldo: los entregados y no recibidos del vendedor, pendientes o ya liquidados. */
 export const LIMITE_PEDIDOS_SALDO = 100
 
 export function usePedidosSaldo(vendedorId: string, liquidado: boolean, pagina: number) {

@@ -12,8 +12,8 @@ const ruta = `/admin/usuarios/${vendedor._id}`
 function resumen(overrides: Partial<ResumenVendedor> = {}): ResumenVendedor {
   return {
     vendedor: { _id: vendedor._id, nombre: vendedor.nombre, contacto: '0981 123 456', activo: true },
-    pedidos: { creados: 24, enCurso: 3, entregados: 19, cancelados: 2 },
-    pagos: { entregados: 19, pagados: 14, porPagar: 4, sinSaldo: 1 },
+    pedidos: { creados: 24, enCurso: 3, entregados: 19, cancelados: 2, noRecibidos: 1 },
+    pagos: { entregados: 19, pagados: 14, porPagar: 4, sinSaldo: 1, noRecibidosPorPagar: 1 },
     ...overrides,
   }
 }
@@ -42,6 +42,8 @@ describe('detalle de un vendedor (CU-30)', () => {
     expect(screen.getByRole('link', { name: 'En curso: 3' })).toHaveAttribute('href', `${pedidos}&activos=true`)
     expect(screen.getByRole('link', { name: 'Entregados: 19' })).toHaveAttribute('href', `${pedidos}&estado=ENTREGADO`)
     expect(screen.getByRole('link', { name: 'Cancelados: 2' })).toHaveAttribute('href', `${pedidos}&estado=CANCELADO`)
+    expect(screen.getByRole('link', { name: 'No recibidos: 1' })).toHaveAttribute('href', `${pedidos}&estado=NO_RECIBIDO`)
+    expect(screen.getByRole('link', { name: 'No recibidos por cobrarle: 1' })).toHaveAttribute('href', `/admin/saldos/${ids.VENDEDOR}`)
     expect(screen.getByRole('link', { name: 'Por pagar: 4' })).toHaveAttribute('href', `/admin/saldos/${ids.VENDEDOR}`)
     expect(screen.getByRole('link', { name: 'Pagados: 14' })).toHaveAttribute('href', `/admin/saldos/${ids.VENDEDOR}?tab=liquidados`)
     expect(screen.getByText('Fuera de Saldos')).toBeInTheDocument()

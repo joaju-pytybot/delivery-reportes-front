@@ -23,6 +23,8 @@ export function useFiltrosURL(limite = 20) {
     const pagina = Number(params.get('pagina'))
     return {
       estado,
+      // En pantalla son dos estados; para la API, los no recibidos también son cancelados.
+      noRecibido: estado === 'CANCELADO' ? false : undefined,
       numero: Number.isSafeInteger(numero) && numero >= 1 ? numero : undefined,
       zonaId: zonaId && OBJECT_ID.test(zonaId) ? zonaId : undefined,
       activos: params.get('activos') === 'true' || undefined,

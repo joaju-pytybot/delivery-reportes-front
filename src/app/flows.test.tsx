@@ -213,9 +213,10 @@ describe('delivery toma un pedido (CU-07)', () => {
     expect(await screen.findByRole('button', { name: /Marcar como entregado/ })).toBeInTheDocument()
   })
 
-  it('cada pestaña pide su estado, y Cancelados lista los cancelados sin acciones', async () => {
+  it('cada pestaña pide su estado, y Cancelados lista los cancelados y no recibidos sin acciones', async () => {
     const estados: (string | null)[] = []
     const cancelado = makePedido({ estado: 'CANCELADO', repartidorId: makeUsuario('REPARTIDOR')._id, canceladoAt: '2026-11-16T15:00:00.000Z' })
+    const noRecibido = { ...cancelado, _id: '6737c000c2b4e8a1d4f00102', nombreCliente: 'Rosa Vera', noRecibidoAt: '2026-11-16T15:00:00.000Z' }
     server.use(
       http.get(`${API}/pedidos`, ({ request }) => {
         const params = new URL(request.url).searchParams
@@ -223,7 +224,7 @@ describe('delivery toma un pedido (CU-07)', () => {
         if (params.get('limite') !== '1') estados.push(params.get('estado'))
         // Nunca pide los sin asignar: el delivery solo ve lo suyo.
         expect(params.get('sinAsignar')).toBeNull()
-        return HttpResponse.json(paginated(params.get('estado') === 'CANCELADO' ? [cancelado] : []))
+        return HttpResponse.json(paginated(params.get('estado') === 'CANCELADO' ? [cancelado, noRecibido] : []))
       }),
     )
     const { user } = renderApp('/entregas?tab=disponibles', { usuario: makeUsuario('REPARTIDOR') })
@@ -239,6 +240,7 @@ describe('delivery toma un pedido (CU-07)', () => {
     expect(within(card).getByText(/no se cobra/)).toBeInTheDocument()
     expect(within(card).queryByText('Cobrar al cliente')).not.toBeInTheDocument()
     expect(within(card).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(screen.getByText('Rosa Vera').closest('li')!).getByText('No recibido')).toBeInTheDocument()
     expect(estados).toEqual(['INICIADO', 'CANCELADO'])
   })
 })
@@ -484,7 +486,7 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
   it.each([
     ['de la lista', 'El cliente no responde', 'El cliente no responde'],
     ['escrito en "Otro"', 'Otro', 'Se rompió la moto'],
-  ])('el delivery cancela un pedido que tomó, con un motivo %s', async (_caso, opcion, enviado) => {
+  ])('el delivery cancela un pedido que tomó sin haber ido, con un motivo %s', async (_caso, opcion, enviado) => {
     const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id, numero: 72 })
     let cancelado = false
     let body: unknown
@@ -498,10 +500,13 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     )
     const { user } = renderApp('/entregas?tab=pendientes', { usuario: delivery })
 
-    await user.click(await screen.findByRole('button', { name: 'Cancelar pedido' }))
+    await user.click(await screen.findByRole('button', { name: 'No se pudo entregar' }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('¿Cancelar el pedido #72?')).toBeInTheDocument()
-    expect(within(dialog).getByText(/coordiná con el vendedor para devolverlo/)).toBeInTheDocument()
+    expect(within(dialog).getByText('No se pudo entregar el pedido #72')).toBeInTheDocument()
+    expect(within(dialog).getByText(/Coordiná con el vendedor para devolverle el paquete/)).toBeInTheDocument()
+    // CU-34: primero dice si fue; hasta entonces no hay motivo que elegir.
+    expect(within(dialog).queryByLabelText('Motivo')).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('radio', { name: /No llegué a ir/ }))
     const confirmar = within(dialog).getByRole('button', { name: 'Cancelar pedido' })
     // CU-25: sin motivo (o solo espacios) no se puede confirmar.
     expect(confirmar).toBeDisabled()
@@ -522,6 +527,49 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     expect(await screen.findByText('Pedido #72 cancelado.')).toBeInTheDocument()
     expect(cancelado).toBe(true)
     expect(body).toEqual({ motivo: enviado })
+  })
+
+  it('el delivery fue y no se lo recibieron: queda como No recibido, sin mostrarle el monto del envío (CU-34)', async () => {
+    const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id, numero: 72 })
+    let body: unknown
+    server.use(
+      http.get(`${API}/pedidos`, () => HttpResponse.json(paginated(body ? [] : [tomado]))),
+      http.post(`${API}/pedidos/:id/cancelar`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ ...tomado, estado: 'CANCELADO', canceladoAt: '2026-11-15T23:00:00.000Z', noRecibidoAt: '2026-11-15T23:00:00.000Z' })
+      }),
+    )
+    const { user } = renderApp('/entregas?tab=pendientes', { usuario: delivery })
+
+    await user.click(await screen.findByRole('button', { name: 'No se pudo entregar' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('radio', { name: /Sí, hice el viaje/ }))
+    expect(within(dialog).queryByText(/Gs/)).not.toBeInTheDocument()
+    const confirmar = within(dialog).getByRole('button', { name: 'Marcar como no recibido' })
+    expect(confirmar).toBeDisabled()
+    await user.selectOptions(within(dialog).getByLabelText('Motivo'), 'El cliente no quiso recibir el pedido')
+    // Cambiar la respuesta borra el motivo elegido: es de la otra lista.
+    await user.click(within(dialog).getByRole('radio', { name: /No llegué a ir/ }))
+    expect(within(dialog).getByLabelText('Motivo')).toHaveValue('')
+    await user.click(within(dialog).getByRole('radio', { name: /Sí, hice el viaje/ }))
+    await user.selectOptions(within(dialog).getByLabelText('Motivo'), 'El cliente no quiso recibir el pedido')
+    await user.click(confirmar)
+
+    expect(await screen.findByText('Pedido #72 marcado como no recibido.')).toBeInTheDocument()
+    expect(body).toEqual({ motivo: 'El cliente no quiso recibir el pedido', viajeHecho: true })
+  })
+
+  it('el vendedor ve por qué no se recibió y que debe solo el envío (CU-34)', async () => {
+    const noRecibido = makePedido({
+      estado: 'CANCELADO', repartidorId: delivery._id, canceladoAt: '2026-11-15T23:00:00.000Z', noRecibidoAt: '2026-11-15T23:00:00.000Z',
+      motivoCancelacion: 'El cliente no quiso recibir el pedido', canceladoPor: delivery._id, canceladoPorNombre: 'Juan Delivery',
+    })
+    server.use(http.get(`${API}/pedidos/:id`, () => HttpResponse.json(noRecibido)))
+    renderApp(`/pedidos/${noRecibido._id}`, { usuario: makeUsuario('VENDEDOR') })
+    expect(await screen.findByText('Por qué no se recibió')).toBeInTheDocument()
+    expect(screen.getByText('Lo marcó: Juan Delivery')).toBeInTheDocument()
+    expect(screen.getByText('Debe el vendedor').closest('div')).toHaveTextContent('40.000 Gs')
+    expect(screen.queryByText('A rendir')).not.toBeInTheDocument()
   })
 
   it('el detalle de un cancelado muestra el motivo y quién canceló, o "Sin motivo registrado" en los viejos', async () => {

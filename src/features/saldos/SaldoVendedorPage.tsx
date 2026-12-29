@@ -10,13 +10,14 @@ import { Pagination } from '@/components/ui/Pagination'
 import { PageLoader } from '@/components/ui/Spinner'
 import { Tabs } from '@/components/ui/Tabs'
 import { useToast } from '@/components/ui/useToast'
+import { EstadoBadge } from '@/features/pedidos/components/EstadoBadge'
 import { codigoPedido } from '@/features/pedidos/numero'
 import type { Pedido } from '@/features/pedidos/types'
 import { useUsuariosPorRol } from '@/features/usuarios/api'
 import { getErrorMessage } from '@/lib/api/client'
 import { formatFecha, formatFechaHora, formatGs, toISODate } from '@/lib/format'
 import { useLiquidacion, usePedidosSaldo, useSaldos, type LiquidacionBody, type SaldoVendedor } from './api'
-import { agruparPorPago, despuesDelCorte, plural, saldoPedido, sentidoSaldo, type Pago } from './saldo'
+import { agruparPorPago, despuesDelCorte, pedidosDelSaldo, plural, saldoPedido, sentidoSaldo, type Pago } from './saldo'
 import { SaldoMonto } from './SaldoMonto'
 
 type Tab = 'pendiente' | 'liquidado'
@@ -60,8 +61,8 @@ export function SaldoVendedorPage({ vendedorId, quien, volver }: Props) {
         title={esAdmin ? `Saldo de ${nombre ?? 'vendedor'}` : 'Mi saldo'}
         description={
           esAdmin
-            ? 'Pedidos entregados de este vendedor con productos del catálogo. Marcá el saldo como pagado cuando se lo pagues (o te pague) fuera del sistema.'
-            : 'Lo que la empresa te debe (o vos le debés) por tus pedidos entregados con productos del catálogo: lo que hay que rendir menos esos productos y el fulfillment.'
+            ? 'Pedidos entregados de este vendedor con productos del catálogo, y los envíos de los no recibidos. Marcá el saldo como pagado cuando se lo pagues (o te pague) fuera del sistema.'
+            : 'Lo que la empresa te debe (o vos le debés) por tus pedidos entregados con productos del catálogo: lo que hay que rendir menos esos productos y el fulfillment. Si el cliente no recibió el pedido, debés solo el envío.'
         }
       />
       <div className="mb-5">
@@ -93,7 +94,7 @@ export function SaldoVendedorPage({ vendedorId, quien, volver }: Props) {
             {pedidos.data.total === 0 ? (
               <EmptyState
                 title={liquidado ? 'Todavía no hay pagos registrados' : 'No hay pedidos pendientes'}
-                description={liquidado ? 'Cuando se marque un saldo como pagado, aparece acá.' : 'Los pedidos entregados con productos del catálogo aparecen acá hasta que se liquida su saldo.'}
+                description={liquidado ? 'Cuando se marque un saldo como pagado, aparece acá.' : 'Los pedidos entregados con productos del catálogo y los no recibidos aparecen acá hasta que se liquida su saldo.'}
               />
             ) : liquidado ? (
               <Pagos pagos={agruparPorPago(pedidos.data.datos)} quien={quien} />
@@ -118,13 +119,14 @@ function ResumenSaldo({ fila, hasta, quien, nombre, vendedorId }: { fila?: Saldo
         <p className="text-xs font-semibold text-gris">{pendiente ? sentidoSaldo(saldo, quien) : quien === 'admin' ? 'Total liquidado' : 'Total ya pagado'}</p>
         <SaldoMonto saldo={saldo} className="block text-3xl" />
         {pendiente ? (
-          <p className="mt-1 text-xs text-gris">Entregados hasta el {formatFechaHora(hasta)}.</p>
+          <p className="mt-1 text-xs text-gris">Hasta el {formatFechaHora(hasta)}.</p>
         ) : (
           saldo !== 0 && <p className="mt-1 text-xs text-gris">{saldo > 0 ? `A favor ${quien === 'admin' ? 'del vendedor' : 'tuyo'}` : 'A favor de la empresa'}</p>
         )}
       </div>
       <dl className="tabular space-y-2 border-t border-linea px-5 py-4 text-sm">
-        <Fila label="Pedidos entregados" valor={String(fila?.pedidos ?? 0)} />
+        <Fila label="Pedidos entregados" valor={String((fila?.pedidos ?? 0) - (fila?.noRecibidos ?? 0))} />
+        {fila?.noRecibidos ? <Fila label="Pedidos no recibidos" valor={String(fila.noRecibidos)} /> : null}
         <Fila label="Cobrado por el delivery" valor={formatGs(fila?.cobrado ?? 0)} />
         <Fila label="Delivery" valor={`− ${formatGs(fila?.delivery ?? 0)}`} />
         <Fila label="A rendir" valor={formatGs(fila?.montoARendir ?? 0)} fuerte />
@@ -142,7 +144,7 @@ function ResumenSaldo({ fila, hasta, quien, nombre, vendedorId }: { fila?: Saldo
       {pagando && fila && hasta && (
         <LiquidarDialog
           titulo={`¿Saldaste las cuentas con ${nombre ?? fila.nombre}?`}
-          descripcion={`${saldo === 0 ? 'Saldo en cero' : `${sentidoSaldo(saldo, 'admin')} ${formatGs(Math.abs(saldo))}`} por ${plural(fila.pedidos, 'pedido entregado', 'pedidos entregados')} hasta el ${formatFechaHora(hasta)}. Se marcan como pagados.`}
+          descripcion={`${saldo === 0 ? 'Saldo en cero' : `${sentidoSaldo(saldo, 'admin')} ${formatGs(Math.abs(saldo))}`} por ${pedidosDelSaldo(fila)} hasta el ${formatFechaHora(hasta)}. Se marcan como pagados.`}
           body={{ vendedorId, hasta, liquidado: true }}
           onClose={() => setPagando(false)}
         />
@@ -356,12 +358,19 @@ function PedidoSaldoFila({
             {codigoPedido(pedido)}
           </Link>
           <span className="min-w-0 truncate">{pedido.nombreCliente}</span>
+          {pedido.noRecibidoAt && <EstadoBadge pedido={pedido} />}
           {despues && <Badge className="bg-naranja-50 text-naranja-700">Después del corte</Badge>}
         </p>
         <p className="tabular text-xs text-gris">
-          Entregado {formatFecha(pedido.entregadoAt)} · a rendir {formatGs(pedido.montoARendir)}
-          {pedido.totalCostoCatalogo ? ` · catálogo − ${formatGs(pedido.totalCostoCatalogo)}` : ''}
-          {pedido.costoFulfillment ? ` · fulfillment − ${formatGs(pedido.costoFulfillment)}` : ''}
+          {pedido.noRecibidoAt ? (
+            `Registrado ${formatFecha(pedido.noRecibidoAt)} · envío − ${formatGs(pedido.costoDelivery)}: el delivery hizo el viaje`
+          ) : (
+            <>
+              Entregado {formatFecha(pedido.entregadoAt)} · a rendir {formatGs(pedido.montoARendir)}
+              {pedido.totalCostoCatalogo ? ` · catálogo − ${formatGs(pedido.totalCostoCatalogo)}` : ''}
+              {pedido.costoFulfillment ? ` · fulfillment − ${formatGs(pedido.costoFulfillment)}` : ''}
+            </>
+          )}
         </p>
       </div>
       <div className="shrink-0 text-right">
