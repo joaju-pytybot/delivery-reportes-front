@@ -151,6 +151,7 @@ function QuedarseDialog({ elegido, cancelados, onClose }: { elegido: PedidoDupli
   const toast = useToast()
   const resolver = useResolverDuplicados()
   const tomados = cancelados.filter(({ estado }) => estado === 'TOMADO')
+  const aprueba = elegido.enRevision
   const devuelveStock = cancelados.some(({ productos }) => productos.some(({ catalogoId }) => catalogoId))
   const cerrar = () => !resolver.isPending && onClose()
 
@@ -207,6 +208,7 @@ function QuedarseDialog({ elegido, cancelados, onClose }: { elegido: PedidoDupli
         )}
         <p className="text-gris">
           El vendedor va a ver el motivo “Duplicado: el cliente se quedó con {elegido.numero ? `el pedido #${elegido.numero}` : 'otro pedido'}”.
+          {aprueba && ` El ${codigoPedido(elegido)} sale de revisión y pasa al delivery de su zona.`}
           {devuelveStock && ' Las unidades vuelven al stock del catálogo.'}
         </p>
       </div>
@@ -217,11 +219,16 @@ function QuedarseDialog({ elegido, cancelados, onClose }: { elegido: PedidoDupli
 function DescartarDialog({ grupo, onClose }: { grupo: GrupoDuplicado; onClose: () => void }) {
   const toast = useToast()
   const descartar = useDescartarDuplicados()
+  const retenidos = grupo.pedidos.filter(({ enRevision }) => enRevision)
   return (
     <ConfirmDialog
       open
       title="¿Son compras distintas?"
-      description={`Los pedidos ${codigos(grupo.pedidos)} siguen como están y no vuelven a aparecer juntos en esta lista.`}
+      description={
+        retenidos.length > 0
+          ? `Se entregan todos: ${codigos(retenidos)} sale de revisión y pasa al delivery de su zona. No vuelven a aparecer juntos en esta lista.`
+          : `Los pedidos ${codigos(grupo.pedidos)} siguen como están y no vuelven a aparecer juntos en esta lista.`
+      }
       confirmLabel="Sí, son distintas"
       loading={descartar.isPending}
       onClose={() => !descartar.isPending && onClose()}

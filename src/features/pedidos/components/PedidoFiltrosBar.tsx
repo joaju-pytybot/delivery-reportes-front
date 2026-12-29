@@ -16,6 +16,9 @@ interface Props {
   zonas?: Zona[]
 }
 
+/** Estados que por definición no tienen delivery. */
+const sinDelivery = (estado: PedidoFiltros['estado']) => estado === 'SIN_ASIGNAR' || estado === 'EN_REVISION'
+
 /** Valor especial del select de delivery para `sinAsignar=true`. */
 const SIN_ASIGNAR = 'sin-asignar'
 
@@ -38,8 +41,8 @@ export function PedidoFiltrosBar({ filtros, onChange, onLimpiar, activos, vended
                   // La rendición y el pago al tercerizado solo aplican a entregados: otro estado los quita.
                   ...(estado && estado !== 'ENTREGADO' ? { rendido: undefined, envioPagado: undefined } : {}),
                   // El filtro de delivery no puede contradecir al estado.
-                  ...(estado === 'SIN_ASIGNAR' ? { repartidorId: undefined } : {}),
-                  ...(estado === 'ASIGNADO' ? { sinAsignar: undefined } : {}),
+                  ...(sinDelivery(estado) ? { repartidorId: undefined } : {}),
+                  ...(estado === 'ASIGNADO' || estado === 'EN_REVISION' ? { sinAsignar: undefined } : {}),
                 })
               }}
             >
@@ -95,7 +98,7 @@ export function PedidoFiltrosBar({ filtros, onChange, onLimpiar, activos, vended
                 onChange={(event) => {
                   const value = event.target.value
                   const sinAsignar = value === SIN_ASIGNAR
-                  const contradice = sinAsignar ? filtros.estado === 'ASIGNADO' : Boolean(value) && filtros.estado === 'SIN_ASIGNAR'
+                  const contradice = sinAsignar ? filtros.estado === 'ASIGNADO' || filtros.estado === 'EN_REVISION' : Boolean(value) && sinDelivery(filtros.estado)
                   onChange({
                     ...(sinAsignar ? { repartidorId: undefined, sinAsignar: true } : { repartidorId: value || undefined, sinAsignar: undefined }),
                     ...(contradice ? { estado: undefined } : {}),

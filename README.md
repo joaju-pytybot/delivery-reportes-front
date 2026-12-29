@@ -129,6 +129,8 @@ src/
   su precio o reactiva un archivado, vuelve a esperar. Su stock está en consignación: no es una compra de la empresa. `proveedorId: null` es la empresa.
 - **Posibles duplicados (CU-33):** `/admin/pedidos/duplicados`, a la que se llega por el aviso de Pedidos. Muestra juntos los pedidos sin entregar del
   mismo teléfono y producto; el admin se queda con uno (los otros se cancelan) o los marca como compras distintas.
+  Si el cliente ya pidió el producto a otro vendedor, el pedido que carga un vendedor queda "En revisión" (`enRevision`), sin
+  delivery, hasta que un admin decide; el formulario solo le avisa al admin, porque lo que él carga no se retiene. Es un estado visible más: usar `estadoVisible`, no `estado === 'INICIADO'`.
 - **Forma de cobro:** solo se ofrece contraentrega. La transferencia al vendedor y el pago mixto siguen apareciendo en los pedidos que ya los tenían.
 - **Pago directo al vendedor (pedidos viejos):** el delivery no cobra (`montoTotal = 0`) y a rendir = −delivery.
 - **Costos:** el delivery nunca los recibe; el vendedor y el admin ven costo y ganancia.

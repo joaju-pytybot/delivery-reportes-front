@@ -8,6 +8,8 @@ import { API, server } from '@/test/server'
 
 const [A, B] = ['6737c000c2b4e8a1d4f00201', '6737c000c2b4e8a1d4f00202']
 const RUTA = '/admin/pedidos/duplicados'
+/** La primera prueba carga además el código de las pantallas. */
+const PRIMERA_CARGA = { timeout: 5000 }
 
 function pedido(overrides: Partial<PedidoDuplicado>): PedidoDuplicado {
   return {
@@ -52,7 +54,7 @@ describe('posibles duplicados (CU-33)', () => {
       http.get(`${API}/zonas`, () => HttpResponse.json(paginated([]))),
     )
     const { user, router, unmount } = renderApp('/admin/pedidos', admin)
-    expect(await screen.findByText('Hay 1 posible pedido duplicado.')).toBeInTheDocument()
+    expect(await screen.findByText('Hay 1 posible pedido duplicado.', {}, PRIMERA_CARGA)).toBeInTheDocument()
     await user.click(screen.getByRole('link', { name: 'Revisar' }))
     expect(router.state.location.pathname).toBe(RUTA)
     expect(await screen.findByRole('heading', { name: 'Posibles duplicados' })).toBeInTheDocument()
@@ -131,6 +133,25 @@ describe('posibles duplicados (CU-33)', () => {
     expect(screen.getByText('Posible')).toBeInTheDocument()
     expect(screen.getByText('Mismo vendedor')).toBeInTheDocument()
     expect(screen.getByText(/productos escritos a mano/)).toBeInTheDocument()
+  })
+
+  it('dice cuántos esperan la decisión y qué pasa con el que está en revisión', async () => {
+    const [primero, segundo] = grupo().pedidos
+    servir([grupo({ pedidos: [primero, { ...segundo, enRevision: true }] })])
+    server.use(
+      http.get(`${API}/pedidos`, () => HttpResponse.json(paginated([]))),
+      http.get(`${API}/usuarios`, () => HttpResponse.json(paginated([]))),
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([]))),
+    )
+    const { user } = renderApp('/admin/pedidos', admin)
+    expect(await screen.findByText('Hay 1 posible pedido duplicado. 1 pedido no sale hasta que decidas.')).toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Revisar' }))
+    await user.click(await screen.findByRole('button', { name: 'Quedarse con el pedido #64' }))
+    expect(screen.getByText('En revisión')).toBeInTheDocument()
+    expect(screen.getByText(/El #64 sale de revisión y pasa al delivery de su zona/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Volver' }))
+    await user.click(screen.getByRole('button', { name: /Son compras distintas/ }))
+    expect(screen.getByText(/Se entregan todos: #64 sale de revisión/)).toBeInTheDocument()
   })
 
   it('no es para vendedores', async () => {

@@ -2,14 +2,15 @@ export const ESTADOS = ['INICIADO', 'TOMADO', 'ENTREGADO', 'CANCELADO'] as const
 export type Estado = (typeof ESTADOS)[number]
 
 /**
- * Lo que ve el usuario. La API guarda INICIADO con o sin delivery; en pantalla son dos pasos distintos:
- * "Sin asignar" y "Asignado". Ver `estadoVisible`.
+ * Lo que ve el usuario. La API guarda INICIADO con o sin delivery, o retenido; en pantalla son pasos distintos:
+ * "En revisión" (CU-33), "Sin asignar" y "Asignado". Ver `estadoVisible`.
  */
-export const ESTADOS_VISIBLES = ['SIN_ASIGNAR', 'ASIGNADO', 'TOMADO', 'ENTREGADO', 'CANCELADO'] as const
+export const ESTADOS_VISIBLES = ['EN_REVISION', 'SIN_ASIGNAR', 'ASIGNADO', 'TOMADO', 'ENTREGADO', 'CANCELADO'] as const
 export type EstadoVisible = (typeof ESTADOS_VISIBLES)[number]
 
 /** Etiquetas visibles de cada estado: cambiar aquí si el negocio prefiere otros nombres. */
 export const estadoLabels: Record<EstadoVisible, string> = {
+  EN_REVISION: 'En revisión',
   SIN_ASIGNAR: 'Sin asignar',
   ASIGNADO: 'Asignado',
   TOMADO: 'Tomado',
@@ -17,14 +18,18 @@ export const estadoLabels: Record<EstadoVisible, string> = {
   CANCELADO: 'Cancelado',
 }
 
+/** Lo que decide el estado que se muestra. */
+type ConEstado = Pick<Pedido, 'estado' | 'repartidorId' | 'enRevision'>
+
 /** Única regla para pasar del estado de la API al que se muestra. */
-export function estadoVisible({ estado, repartidorId }: Pick<Pedido, 'estado' | 'repartidorId'>): EstadoVisible {
+export function estadoVisible({ estado, repartidorId, enRevision }: ConEstado): EstadoVisible {
   if (estado !== 'INICIADO') return estado
+  if (enRevision) return 'EN_REVISION'
   return repartidorId ? 'ASIGNADO' : 'SIN_ASIGNAR'
 }
 
 /** Nombre del estado del pedido tal como se muestra en toda la app. */
-export const etiquetaEstado = (pedido: Pick<Pedido, 'estado' | 'repartidorId'>) => estadoLabels[estadoVisible(pedido)]
+export const etiquetaEstado = (pedido: ConEstado) => estadoLabels[estadoVisible(pedido)]
 
 export interface Coordenadas {
   latitud: number
@@ -159,6 +164,8 @@ export interface Pedido {
   /** Pago mixto: lo que el cliente le transfirió al vendedor; el delivery cobra el resto (montoTotal). */
   montoTransferencia?: number
   estado: Estado
+  /** CU-33: INICIADO, pero retenido sin delivery porque el cliente ya pidió el producto a otro vendedor. Decide un admin. */
+  enRevision?: boolean
   observaciones: string
   tomadoAt: string | null
   entregadoAt: string | null
@@ -215,7 +222,7 @@ export type UpdatePedidoPayload = Partial<Omit<CreatePedidoPayload, 'vendedorId'
 
 /** Filtros de listado. `desde`/`hasta` son fechas calendario (YYYY-MM-DD) inclusivas. */
 export interface PedidoFiltros {
-  /** SIN_ASIGNAR y ASIGNADO se traducen a INICIADO + sinAsignar al llamar a la API (`toListQuery`). */
+  /** EN_REVISION, SIN_ASIGNAR y ASIGNADO se traducen a INICIADO + enRevision o sinAsignar al llamar a la API (`toListQuery`). */
   estado?: Estado | EstadoVisible
   numero?: number
   zonaId?: string

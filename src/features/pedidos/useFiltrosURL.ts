@@ -14,8 +14,8 @@ export function useFiltrosURL(limite = 20) {
     const desde = params.get('desde')
     const hasta = params.get('hasta')
     const vendedorId = params.get('vendedorId')
-    // "Sin asignar" y un delivery elegido se contradicen: gana el estado.
-    const repartidorId = estado === 'SIN_ASIGNAR' ? null : params.get('repartidorId')
+    // "Sin asignar" o "En revisión" y un delivery elegido se contradicen: gana el estado.
+    const repartidorId = estado === 'SIN_ASIGNAR' || estado === 'EN_REVISION' ? null : params.get('repartidorId')
     const zonaId = params.get('zonaId')
     const numero = Number(params.get('numero'))
     const rendido = params.get('rendido')
@@ -27,7 +27,7 @@ export function useFiltrosURL(limite = 20) {
       zonaId: zonaId && OBJECT_ID.test(zonaId) ? zonaId : undefined,
       activos: params.get('activos') === 'true' || undefined,
       // La API ignora sinAsignar si viene un delivery: no mandar los dos.
-      sinAsignar: (!repartidorId && estado !== 'ASIGNADO' && params.get('sinAsignar') === 'true') || undefined,
+      sinAsignar: (!repartidorId && estado !== 'ASIGNADO' && estado !== 'EN_REVISION' && params.get('sinAsignar') === 'true') || undefined,
       desde: desde && FECHA.test(desde) ? desde : undefined,
       hasta: hasta && FECHA.test(hasta) ? hasta : undefined,
       vendedorId: vendedorId && OBJECT_ID.test(vendedorId) ? vendedorId : undefined,

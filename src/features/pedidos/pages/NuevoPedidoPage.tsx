@@ -40,11 +40,13 @@ export function NuevoPedidoPage({ basePath = '/pedidos' }: { basePath?: string }
         onCancel={() => navigate(basePath)}
         onSubmit={async (values) => {
           const pedido = await crear.mutateAsync(toCreatePayload(values))
-          toast.success(
-            estaAsignado(pedido)
-              ? `Pedido ${codigoPedido(pedido)} creado y asignado a un delivery.`
-              : `Pedido ${codigoPedido(pedido)} creado. Queda sin asignar hasta que un admin lo asigne a un delivery.`,
-          )
+          if (pedido.enRevision) toast.info(`Pedido ${codigoPedido(pedido)} creado. Queda en revisión hasta que un administrador lo apruebe.`)
+          else
+            toast.success(
+              estaAsignado(pedido)
+                ? `Pedido ${codigoPedido(pedido)} creado y asignado a un delivery.`
+                : `Pedido ${codigoPedido(pedido)} creado. Queda sin asignar hasta que un admin lo asigne a un delivery.`,
+            )
           navigate(`${basePath}/${pedido._id}`, { replace: true })
         }}
         emptyZonas={

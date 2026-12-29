@@ -13,6 +13,8 @@ export function accionesDisponibles(pedido: Pedido, usuario: Usuario) {
   const esDuenio = rol === 'ADMIN' || (rol === 'VENDEDOR' && pedido.vendedorId === _id)
   const esMio = pedido.repartidorId === _id
   const admin = rol === 'ADMIN'
+  // CU-33: retenido como posible duplicado. No avanza hasta que un admin decide.
+  const enRevision = estadoVisible(pedido) === 'EN_REVISION'
   return {
     // Un pedido asignado sigue siendo editable hasta que el delivery lo toma. El admin corrige cualquiera (CU-26).
     editar: (iniciado && esDuenio) || admin,
@@ -21,10 +23,11 @@ export function accionesDisponibles(pedido: Pedido, usuario: Usuario) {
       (iniciado && esDuenio) ||
       (rol === 'REPARTIDOR' && esMio && (iniciado || pedido.estado === 'TOMADO')),
     // El delivery solo toma lo que le asignaron (un admin o la zona): los sin asignar esperan al admin.
-    tomar: iniciado && rol === 'REPARTIDOR' && esMio,
+    tomar: iniciado && !enRevision && rol === 'REPARTIDOR' && esMio,
     entregar: pedido.estado === 'TOMADO' && (rol === 'ADMIN' || (rol === 'REPARTIDOR' && esMio)),
     // CU-12/26: en cualquier estado; un entregado no puede quedar sin delivery (lo cuida el diálogo).
-    asignar: admin,
+    asignar: admin && !enRevision,
+    aprobar: admin && enRevision,
     // CU-26: pasar el pedido a cualquier estado, con el motivo. Cancelar un INICIADO sigue yendo por "cancelar".
     cambiarEstado: admin,
     // CU-17: solo en zonas con transportadora, con el pedido tomado o entregado, por su delivery o un admin.

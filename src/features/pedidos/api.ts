@@ -25,11 +25,14 @@ export interface CambioEstadoBody {
 
 /** Traduce los filtros de UI (días calendario) al contrato de la API (ISO con offset, [desde, hasta)). */
 export function toListQuery({ desde, hasta, estado, ...rest }: PedidoFiltros) {
-  const iniciado = estado === 'SIN_ASIGNAR' || estado === 'ASIGNADO'
   return {
     ...rest,
-    // Para la API los dos son INICIADO; los separa si tienen delivery.
-    ...(iniciado ? { estado: 'INICIADO' as const, sinAsignar: estado === 'SIN_ASIGNAR' } : { estado }),
+    // Para la API los tres son INICIADO; los separa si están retenidos o si tienen delivery.
+    ...(estado === 'EN_REVISION'
+      ? { estado: 'INICIADO' as const, enRevision: true }
+      : estado === 'SIN_ASIGNAR' || estado === 'ASIGNADO'
+        ? { estado: 'INICIADO' as const, sinAsignar: estado === 'SIN_ASIGNAR' }
+        : { estado }),
     desde: desde ? inicioDiaISO(desde) : undefined,
     hasta: hasta ? finDiaExclusivoISO(hasta) : undefined,
   }
@@ -54,6 +57,10 @@ export const pedidosApi = {
   duplicados: () => apiFetch<Duplicados>('/pedidos/duplicados'),
   resolverDuplicados: (body: ResolverDuplicadosBody) => apiFetch<{ cancelados: number }>('/pedidos/duplicados/resolver', { method: 'POST', body }),
   descartarDuplicados: (ids: string[]) => apiFetch<{ descartados: number }>('/pedidos/duplicados/descartar', { method: 'POST', body: { ids } }),
+  /** CU-33: antes de guardar, qué productos ya le pidió ese cliente a otro vendedor. Solo ADMIN. */
+  consultarDuplicados: (body: ConsultaDuplicados) => apiFetch<{ productos: string[] }>('/pedidos/duplicados/consultar', { method: 'POST', body }),
+  /** CU-33: el pedido retenido sigue su camino, con el delivery de su zona. Solo ADMIN. */
+  aprobar: (id: string) => apiFetch<Pedido>(`/pedidos/${id}/aprobar`, { method: 'POST' }),
   rendicion: (body: RendicionBody) => apiFetch<{ actualizados: number }>('/pedidos/rendicion', { method: 'POST', body }),
   /** CU-28: registrar (o deshacer) el pago del envío a los deliverys tercerizados. Solo ADMIN. */
   pagoDelivery: (body: PagoDeliveryBody) => apiFetch<{ actualizados: number }>('/pedidos/pago-delivery', { method: 'POST', body }),
@@ -93,7 +100,7 @@ async function contarPorRepartidor(repartidorId: string, rango: RangoFechas): Pr
 export type PedidoDuplicado = Pick<
   Pedido,
   | '_id' | 'numero' | 'estado' | 'vendedorId' | 'vendedorNombre' | 'vendedorContacto' | 'repartidorId' | 'zonaNombre' | 'nombreCliente'
-  | 'contactoCliente' | 'ubicacionEntrega' | 'totalVenta' | 'fechaPedido' | 'entregadoAt' | 'createdAt'
+  | 'contactoCliente' | 'ubicacionEntrega' | 'totalVenta' | 'fechaPedido' | 'entregadoAt' | 'createdAt' | 'enRevision'
 > & {
   productos: Pick<Producto, 'nombre' | 'cantidad' | 'precioUnitario' | 'catalogoId'>[]
   repartidor: { nombre: string; contacto: string } | null
@@ -120,6 +127,14 @@ export interface Duplicados {
 export interface ResolverDuplicadosBody {
   conservar: string
   cancelar: { id: string; estado: Estado }[]
+}
+
+/** `vendedorId`: a nombre de quién lo carga el admin. `pedidoId`: el que se está editando; solo cuenta lo que agrega el cambio. */
+export interface ConsultaDuplicados {
+  contactoCliente: string
+  catalogoIds: string[]
+  vendedorId?: string
+  pedidoId?: string
 }
 
 /** Carga en curso (Asignado + Tomado) por delivery y por zona (CU-14). */
@@ -330,6 +345,31 @@ export function useDescartarDuplicados() {
   return useMutation({
     mutationFn: pedidosApi.descartarDuplicados,
     onSettled: () => queryClient.invalidateQueries({ queryKey: pedidoKeys.lists }),
+  })
+}
+
+/** Es solo un aviso: si falla no se reintenta ni se muestra nada, y la API decide igual al guardar. */
+export function useConsultaDuplicados(consulta: ConsultaDuplicados | null) {
+  return useQuery({
+    queryKey: ['consulta-duplicados', consulta],
+    queryFn: () => pedidosApi.consultarDuplicados(consulta!),
+    enabled: consulta !== null,
+    retry: false,
+    gcTime: 0,
+  })
+}
+
+/** El 409 significa que otro admin ya lo resolvió. */
+export function useAprobarPedido() {
+  const sync = useSyncPedido()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: pedidosApi.aprobar,
+    onSuccess: sync,
+    onError: (_error, id) => {
+      void queryClient.invalidateQueries({ queryKey: pedidoKeys.lists })
+      void queryClient.invalidateQueries({ queryKey: pedidoKeys.detail(id) })
+    },
   })
 }
 

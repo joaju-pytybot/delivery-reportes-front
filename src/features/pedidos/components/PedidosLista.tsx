@@ -30,7 +30,7 @@ export interface Seleccion {
   onToggleTodos: (pedidos: Pedido[], marcar: boolean) => void
 }
 
-const puedeAsignarse = (pedido: Pedido) => pedido.estado === 'INICIADO' || pedido.estado === 'TOMADO'
+const puedeAsignarse = (pedido: Pedido) => (pedido.estado === 'INICIADO' && !pedido.enRevision) || pedido.estado === 'TOMADO'
 
 function EstadoRendicion({ pedido }: { pedido: Pedido }) {
   if (!puedeRendirse(pedido)) return null
