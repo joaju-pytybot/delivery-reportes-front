@@ -214,6 +214,21 @@ export function useResumenDeliverys() {
   return useQuery({ queryKey: ['pedidos', 'resumen-deliverys'], queryFn: pedidosApi.resumenDeliverys })
 }
 
+/** Todas las páginas: el total del desglose tiene que ser el de todos los pedidos, no el de los primeros 100. */
+async function listarEnviosPorPagar() {
+  const pedidos: Pedido[] = []
+  for (let pagina = 1; ; pagina++) {
+    const { datos, total } = await pedidosApi.list({ envioPagado: false, pagina, limite: 100 })
+    pedidos.push(...datos)
+    if (datos.length === 0 || pedidos.length >= total) return pedidos
+  }
+}
+
+/** CU-28 (solo ADMIN): los envíos de tercerizados sin pagar, de todos los deliverys. */
+export function useEnviosPorPagar() {
+  return useQuery({ queryKey: ['pedidos', 'envios-por-pagar'], queryFn: listarEnviosPorPagar })
+}
+
 /** CU-30 (solo ADMIN). También se refresca con cada cambio de pedido o de pago. */
 export function useResumenVendedor(id: string, rango: RangoFechas) {
   return useQuery({

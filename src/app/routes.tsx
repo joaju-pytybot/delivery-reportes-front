@@ -73,6 +73,7 @@ export const routes: RouteObject[] = [
                   { path: '/admin/pedidos/:id', lazy: async () => ({ Component: (await admin()).AdminDetallePedido }) },
                   { path: '/admin/pedidos/:id/editar', lazy: async () => ({ Component: (await admin()).AdminEditarPedido }) },
                   { path: '/admin/deliverys', lazy: async () => ({ Component: (await admin()).Deliverys }) },
+                  { path: '/admin/deliverys/pagos', lazy: async () => ({ Component: (await admin()).PagosTercerizados }) },
                   { path: '/admin/saldos', lazy: async () => ({ Component: (await admin()).Saldos }) },
                   { path: '/admin/saldos/:vendedorId', lazy: async () => ({ Component: (await admin()).SaldoVendedor }) },
                   { path: '/admin/zonas', lazy: async () => ({ Component: (await admin()).Zonas }) },

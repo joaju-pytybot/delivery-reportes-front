@@ -1,6 +1,7 @@
 import { AdminPedidosPage } from '@/features/admin/AdminPedidosPage'
 import { DuplicadosPage } from '@/features/admin/DuplicadosPage'
 import { DeliverysPage } from '@/features/admin/DeliverysPage'
+import { PagosTercerizadosPage } from '@/features/admin/PagosTercerizadosPage'
 import { RepartidorDetallePage } from '@/features/admin/RepartidorDetallePage'
 import { UsuariosPage } from '@/features/admin/UsuariosPage'
 import { VendedorDetallePage } from '@/features/admin/VendedorDetallePage'
@@ -22,6 +23,7 @@ export const AdminDetallePedido = () => <PedidoDetallePage basePath="/admin/pedi
 export const AdminEditarPedido = () => <EditarPedidoPage basePath="/admin/pedidos" />
 export const Duplicados = DuplicadosPage
 export const Deliverys = DeliverysPage
+export const PagosTercerizados = PagosTercerizadosPage
 export const Zonas = ZonasPage
 export const Catalogo = CatalogoAdminPage
 export const NuevoProductoCatalogo = NuevoProductoGeneralPage
