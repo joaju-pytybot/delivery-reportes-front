@@ -161,7 +161,7 @@ describe('pedidos de tercerizados', () => {
     )
     const { user } = renderApp('/admin/pedidos?estado=ENTREGADO&envioPagado=false', admin)
     expect(await screen.findAllByText('Envío sin pagar')).not.toHaveLength(0)
-    expect(screen.getAllByText('Envío pagado 21/12/2026')).not.toHaveLength(0)
+    expect(screen.getAllByText('Envío pagado 21/12/26')).not.toHaveLength(0)
     expect(screen.getAllByText('Envío sin tarifa')).not.toHaveLength(0)
     expect(query?.get('envioPagado')).toBe('false')
     expect(screen.getByLabelText('Pago a tercerizado')).toHaveValue('false')

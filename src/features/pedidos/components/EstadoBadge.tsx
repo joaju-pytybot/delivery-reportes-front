@@ -10,21 +10,8 @@ const estilos: Record<EstadoVisible, string> = {
   CANCELADO: 'bg-apagado-50 text-apagado ring-1 ring-inset ring-apagado/20',
 }
 
-const puntos: Record<EstadoVisible, string> = {
-  SIN_ASIGNAR: 'bg-azul',
-  ASIGNADO: 'bg-naranja',
-  TOMADO: 'bg-cafe',
-  ENTREGADO: 'bg-exito',
-  CANCELADO: 'bg-apagado',
-}
-
 /** Estado del pedido, con el nombre y el color de `estadoVisible`. */
 export function EstadoBadge({ pedido, className }: { pedido: Pick<Pedido, 'estado' | 'repartidorId'>; className?: string }) {
   const visual = estadoVisible(pedido)
-  return (
-    <Badge className={cn(estilos[visual], className)}>
-      <span className={cn('size-1.5 rounded-full', puntos[visual])} aria-hidden="true" />
-      {estadoLabels[visual]}
-    </Badge>
-  )
+  return <Badge className={cn(estilos[visual], className)}>{estadoLabels[visual]}</Badge>
 }

@@ -765,7 +765,7 @@ describe('rendición de los deliverys (CU-18)', () => {
     const { user } = renderApp(`/admin/pedidos?estado=ENTREGADO&rendido=false&repartidorId=${delivery._id}`, { usuario: makeUsuario('ADMIN') })
 
     expect(await screen.findAllByText('#81')).not.toHaveLength(0)
-    expect(screen.getAllByText('Rendido 12/12/2026')).not.toHaveLength(0)
+    expect(screen.getAllByText('Rendido 12/12/26')).not.toHaveLength(0)
     expect(query?.get('rendido')).toBe('false')
     expect(screen.getByLabelText('Rendición')).toHaveValue('false')
     await user.click(screen.getByRole('checkbox', { name: 'Seleccionar todos los pedidos de la página' }))

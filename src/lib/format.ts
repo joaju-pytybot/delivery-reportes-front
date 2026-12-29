@@ -15,6 +15,11 @@ export function formatGs(value: number) {
   return `${guaranies.format(value)} Gs`
 }
 
+/** 350000 → "350.000₲": versión corta para tablas con muchas columnas. */
+export function formatGsCorto(value: number) {
+  return `${guaranies.format(value)}₲`
+}
+
 /** Convierte texto con separadores ("1.250.000") en entero; vacío → null. */
 export function parseEntero(text: string): number | null {
   const digits = text.replace(/\D/g, '')
@@ -32,6 +37,7 @@ export function sinDecimales(text: string): string | null {
 }
 
 const fecha = new Intl.DateTimeFormat('es-PY', { timeZone: TIME_ZONE, day: '2-digit', month: '2-digit', year: 'numeric' })
+const fechaCorta = new Intl.DateTimeFormat('es-PY', { timeZone: TIME_ZONE, day: '2-digit', month: '2-digit', year: '2-digit' })
 const fechaHora = new Intl.DateTimeFormat('es-PY', {
   timeZone: TIME_ZONE,
   day: '2-digit',
@@ -45,6 +51,12 @@ const fechaHora = new Intl.DateTimeFormat('es-PY', {
 export function formatFecha(value: string | Date | null | undefined) {
   if (!value) return '—'
   return fecha.format(new Date(value))
+}
+
+/** "28/12/26": versión corta para tablas con muchas columnas. */
+export function formatFechaCorta(value: string | Date | null | undefined) {
+  if (!value) return '—'
+  return fechaCorta.format(new Date(value))
 }
 
 export function formatFechaHora(value: string | Date | null | undefined) {

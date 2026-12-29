@@ -2,12 +2,12 @@ import { Link } from 'react-router'
 import { Card } from '@/components/ui/Card'
 import { cn } from '@/components/ui/cn'
 import { Icon } from '@/components/ui/Icon'
-import { formatFecha, formatGs } from '@/lib/format'
+import { formatFechaCorta, formatGsCorto } from '@/lib/format'
 import { codigoPedido } from '../numero'
 import { puedeRendirse } from '../rendicion'
 import { esEnvioTercerizado, puedePagarse } from '../tercerizado'
 import { VerBoletaButton } from './Boleta'
-import type { Pedido } from '../types'
+import type { Pedido, Producto } from '../types'
 import { EstadoBadge } from './EstadoBadge'
 import { MotivoCancelacion } from './MotivoCancelacion'
 
@@ -35,7 +35,7 @@ const puedeAsignarse = (pedido: Pedido) => pedido.estado === 'INICIADO' || pedid
 function EstadoRendicion({ pedido }: { pedido: Pedido }) {
   if (!puedeRendirse(pedido)) return null
   return pedido.rendidoAt ? (
-    <span className="text-xs font-semibold whitespace-nowrap text-exito">Rendido {formatFecha(pedido.rendidoAt)}</span>
+    <span className="text-xs font-semibold whitespace-nowrap text-exito">Rendido {formatFechaCorta(pedido.rendidoAt)}</span>
   ) : (
     <span className="text-xs font-semibold whitespace-nowrap text-naranja-700">Sin rendir</span>
   )
@@ -44,7 +44,7 @@ function EstadoRendicion({ pedido }: { pedido: Pedido }) {
 /** CU-28: si ya se le pagó el envío al delivery tercerizado. */
 function EstadoPagoEnvio({ pedido }: { pedido: Pedido }) {
   if (!esEnvioTercerizado(pedido)) return null
-  if (pedido.pagoDeliveryAt) return <span className="text-xs font-semibold whitespace-nowrap text-exito">Envío pagado {formatFecha(pedido.pagoDeliveryAt)}</span>
+  if (pedido.pagoDeliveryAt) return <span className="text-xs font-semibold whitespace-nowrap text-exito">Envío pagado {formatFechaCorta(pedido.pagoDeliveryAt)}</span>
   return <span className="text-xs font-semibold whitespace-nowrap text-cafe">{puedePagarse(pedido) ? 'Envío sin pagar' : 'Envío sin tarifa'}</span>
 }
 
@@ -52,6 +52,7 @@ function EstadoPagoEnvio({ pedido }: { pedido: Pedido }) {
 export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreRepartidor, onAsignar, seleccion }: Props) {
   // La vista admin tiene muchas columnas: venta y delivery se ven recién en pantallas anchas (están en el detalle).
   const compacta = Boolean(mostrarVendedor && nombreRepartidor)
+  const celda = compacta ? 'px-2 py-3' : 'px-4 py-3'
   const todos = pedidos.length > 0 && pedidos.every((pedido) => seleccion?.ids.has(pedido._id))
   return (
     <>
@@ -67,7 +68,7 @@ export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreReparti
                       {pedido.nombreCliente}
                     </p>
                     <p className="text-xs text-gris">
-                      {formatFecha(pedido.fechaPedido)} · {pedido.zonaNombre}
+                      {formatFechaCorta(pedido.fechaPedido)} · {pedido.zonaNombre}
                       {mostrarVendedor && ` · ${pedido.vendedorNombre}`}
                     </p>
                   </div>
@@ -134,18 +135,19 @@ export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreReparti
                   />
                 </th>
               )}
-              <th scope="col" className="px-4 py-3">N.º</th>
-              <th scope="col" className="px-4 py-3">Fecha</th>
-              <th scope="col" className="px-4 py-3">Cliente</th>
-              {mostrarVendedor && <th scope="col" className="px-4 py-3">Vendedor</th>}
-              <th scope="col" className="px-4 py-3">Zona</th>
-              {nombreRepartidor && <th scope="col" className="px-4 py-3">Delivery</th>}
-              <th scope="col" className={cn('px-4 py-3 text-right', compacta && 'hidden xl:table-cell')}>Venta</th>
-              <th scope="col" className={cn('px-4 py-3 text-right', compacta && 'hidden xl:table-cell')}>Delivery</th>
-              <th scope="col" className="px-4 py-3 text-right">A rendir</th>
-              <th scope="col" className="px-4 py-3">Estado</th>
+              <th scope="col" className={celda}>N.º</th>
+              <th scope="col" className={celda}>Fecha</th>
+              <th scope="col" className={celda}>Cliente</th>
+              <th scope="col" className={celda}>Producto</th>
+              {mostrarVendedor && <th scope="col" className={celda}>Vendedor</th>}
+              <th scope="col" className={celda}>Zona</th>
+              {nombreRepartidor && <th scope="col" className={celda}>Delivery</th>}
+              <th scope="col" className={cn(celda, 'text-right', compacta && 'hidden xl:table-cell')}>Venta</th>
+              <th scope="col" className={cn(celda, 'text-right', compacta && 'hidden xl:table-cell')}>Delivery</th>
+              <th scope="col" className={cn(celda, 'text-right')}>A rendir</th>
+              <th scope="col" className={celda}>Estado</th>
               {onAsignar && (
-                <th scope="col" className="px-4 py-3">
+                <th scope="col" className={celda}>
                   <span className="sr-only">Acciones</span>
                 </th>
               )}
@@ -165,23 +167,26 @@ export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreReparti
                     />
                   </td>
                 )}
-                <td className="tabular px-4 py-3 font-semibold whitespace-nowrap text-gris">{codigoPedido(pedido)}</td>
-                <td className="px-4 py-3 whitespace-nowrap text-gris">{formatFecha(pedido.fechaPedido)}</td>
-                <td className="max-w-56 px-4 py-3">
+                <td className={cn(celda, 'tabular font-semibold whitespace-nowrap text-gris')}>{codigoPedido(pedido)}</td>
+                <td className={cn(celda, 'whitespace-nowrap text-gris')}>{formatFechaCorta(pedido.fechaPedido)}</td>
+                <td className={cn(celda, 'max-w-40')}>
                   <Link to={`${basePath}/${pedido._id}`} className="block truncate font-semibold text-tinta after:absolute after:inset-0 group-hover:text-azul">
                     {pedido.nombreCliente}
                   </Link>
                   <MotivoCancelacion pedido={pedido} compacto />
                 </td>
-                {mostrarVendedor && <td className="max-w-40 truncate px-4 py-3">{pedido.vendedorNombre}</td>}
-                <td className="px-4 py-3">{pedido.zonaNombre}</td>
+                <td className={cn(celda, 'max-w-44')}>
+                  <ProductosResumen productos={pedido.productos} />
+                </td>
+                {mostrarVendedor && <td className={cn(celda, 'max-w-40 truncate')}>{pedido.vendedorNombre}</td>}
+                <td className={celda}>{pedido.zonaNombre}</td>
                 {nombreRepartidor && (
-                  <td className="max-w-40 truncate px-4 py-3 text-gris">{pedido.repartidorId ? (nombreRepartidor(pedido.repartidorId) ?? '—') : '—'}</td>
+                  <td className={cn(celda, 'max-w-40 truncate text-gris')}>{pedido.repartidorId ? (nombreRepartidor(pedido.repartidorId) ?? '—') : '—'}</td>
                 )}
-                <td className={cn('tabular px-4 py-3 text-right whitespace-nowrap', compacta && 'hidden xl:table-cell')}>{formatGs(pedido.totalVenta)}</td>
-                <td className={cn('tabular px-4 py-3 text-right whitespace-nowrap', compacta && 'hidden xl:table-cell')}>{formatGs(pedido.costoDelivery)}</td>
-                <td className="tabular px-4 py-3 text-right font-semibold whitespace-nowrap text-cafe">{formatGs(pedido.montoARendir)}</td>
-                <td className="px-4 py-3">
+                <td className={cn(celda, 'tabular text-right whitespace-nowrap', compacta && 'hidden xl:table-cell')}>{formatGsCorto(pedido.totalVenta)}</td>
+                <td className={cn(celda, 'tabular text-right whitespace-nowrap', compacta && 'hidden xl:table-cell')}>{formatGsCorto(pedido.costoDelivery)}</td>
+                <td className={cn(celda, 'tabular text-right font-semibold whitespace-nowrap text-cafe')}>{formatGsCorto(pedido.montoARendir)}</td>
+                <td className={celda}>
                   <span className="flex flex-wrap items-center gap-1">
                     <EstadoBadge pedido={pedido} />
                     <VerBoletaButton pedido={pedido} variant="link" />
@@ -212,11 +217,28 @@ export function PedidosLista({ pedidos, basePath, mostrarVendedor, nombreReparti
   )
 }
 
+/** El primer producto y cuántos más lleva el pedido; la lista completa está en el detalle. */
+function ProductosResumen({ productos }: { productos: Producto[] }) {
+  if (productos.length === 0) return '—'
+  const otros = productos.length - 1
+  return (
+    <span className="flex gap-1">
+      <span className="truncate">{productos[0].nombre}</span>
+      {otros > 0 && (
+        <span className="shrink-0 font-semibold text-gris">
+          +{otros}
+          <span className="sr-only"> {otros === 1 ? 'producto' : 'productos'} más</span>
+        </span>
+      )}
+    </span>
+  )
+}
+
 function Monto({ label, valor, destacado }: { label: string; valor: number; destacado?: boolean }) {
   return (
     <div>
       <p className="text-gris">{label}</p>
-      <p className={destacado ? 'font-bold text-cafe' : 'font-semibold text-tinta'}>{formatGs(valor)}</p>
+      <p className={destacado ? 'font-bold text-cafe' : 'font-semibold text-tinta'}>{formatGsCorto(valor)}</p>
     </div>
   )
 }
