@@ -4,6 +4,7 @@ import {
   Controller,
   useFieldArray,
   useForm,
+  useFormState,
   useWatch,
   type Control,
   type FieldErrors,
@@ -428,7 +429,7 @@ function EntregaField({
   )
 }
 
-/** Cómo paga el cliente (CU-11): contraentrega, todo al vendedor o mixto con el monto transferido. */
+/** Cómo paga el cliente (CU-11): contraentrega, o lo que ya tenía guardado el pedido que se edita. */
 function CobroField({
   control,
   costoDelivery,
@@ -441,6 +442,7 @@ function CobroField({
   errorMonto?: string
 }) {
   const [productos, zonaId] = useWatch({ control, name: ['productos', 'zonaId'] })
+  const { defaultValues } = useFormState({ control })
   const { montoTotal: total } = calcularMontos(productos ?? [], costoDelivery(zonaId) ?? 0, 'CONTRAENTREGA', Number.NaN, envioAparte)
   return (
     <Controller
@@ -456,6 +458,7 @@ function CobroField({
               total={total}
               value={metodo.value}
               onChange={metodo.onChange}
+              metodoGuardado={defaultValues?.metodoCobro}
               transferencia={monto.value}
               onTransferenciaChange={monto.onChange}
               errorMonto={errorMonto}

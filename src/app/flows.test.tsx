@@ -166,7 +166,9 @@ describe('delivery toma un pedido (CU-07)', () => {
   it('si lo reasignaron (409), avisa y refresca la lista', async () => {
     let listados = 0
     server.use(
-      http.get(`${API}/pedidos`, () => {
+      http.get(`${API}/pedidos`, ({ request }) => {
+        // El contador de entregados usa el mismo endpoint y puede llegar antes que la lista.
+        if (new URL(request.url).searchParams.get('estado') !== 'INICIADO') return HttpResponse.json(paginated([]))
         listados++
         return HttpResponse.json(paginated(listados === 1 ? [asignado()] : []))
       }),
@@ -399,9 +401,9 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
   })
 
   it.each([
-    ['contraentrega', false, /Cobro contraentrega/, /Transferencia al vendedor/],
-    ['transferencia al vendedor', true, /Transferencia al vendedor/, /Cobro contraentrega/],
-  ])('al entregar viene marcado lo que cargó el vendedor (%s) y lo manda en el body (CU-08)', async (_caso, pagoDirectoVendedor, marcada, otra) => {
+    ['contraentrega', false, ['Cobro contraentrega']],
+    ['transferencia al vendedor', true, ['Cobro contraentrega', 'Transferencia al vendedor']],
+  ])('al entregar viene marcado lo que cargó el vendedor (%s) y lo manda en el body (CU-08)', async (_caso, pagoDirectoVendedor, opciones) => {
     const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id, tomadoAt: '2026-11-15T22:00:00.000Z', pagoDirectoVendedor, montoTotal: pagoDirectoVendedor ? 0 : 350000 })
     let body: unknown
     server.use(
@@ -415,8 +417,11 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
 
     await user.click(await screen.findByRole('button', { name: /Marcar como entregado/ }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByRole('radio', { name: marcada })).toBeChecked()
-    expect(within(dialog).getByRole('radio', { name: otra })).not.toBeChecked()
+    // La transferencia solo se ofrece si el pedido ya la tenía.
+    const radios = within(dialog).getAllByRole('radio')
+    expect(radios).toHaveLength(opciones.length)
+    opciones.forEach((nombre, i) => expect(radios[i]).toHaveAccessibleName(expect.stringContaining(nombre)))
+    expect(radios.at(-1)).toBeChecked()
     await user.click(within(dialog).getByRole('button', { name: 'Sí, fue entregado' }))
 
     expect(await screen.findByText(/marcado como entregado/)).toBeInTheDocument()
@@ -924,10 +929,13 @@ describe('importes de un pedido del catálogo (CU-22)', () => {
     )
     const { user } = renderApp('/pedidos/nuevo', { usuario: makeUsuario('VENDEDOR') })
 
+    // Sin productos ni zona todavía no hay importe que mostrar.
+    expect(await screen.findByText('El delivery le cobra el total al cliente al entregar.')).toBeInTheDocument()
     await user.type(await screen.findByLabelText('Nombre del cliente'), 'SR. LIMMO PIPO')
     await user.type(screen.getByLabelText('Contacto'), '0981 222 333')
     await user.selectOptions(screen.getByLabelText('Zona de entrega'), zona._id)
     await agregarRemera(user)
+    expect(screen.getByText('El delivery le cobra 83.000 Gs al cliente al entregar.')).toBeInTheDocument()
     expect(screen.getByLabelText('Precio de venta')).toHaveValue('45.000')
     expect(screen.getByLabelText('Tu costo')).toHaveValue('30.000')
     const resumen = screen.getByText('Resumen').closest('div')!.parentElement!
@@ -936,20 +944,16 @@ describe('importes de un pedido del catálogo (CU-22)', () => {
     expect(within(resumen).getByText('15.000 Gs')).toBeInTheDocument()
 
     await user.type(screen.getByLabelText(/Entrega: dirección o link/), 'Av. Principal 123, Luque')
-    await user.click(screen.getByRole('radio', { name: /Transferencia al vendedor/ }))
-    expect(within(resumen).getByText('-38.000 Gs')).toBeInTheDocument()
-    // Pago mixto: 20.000 por transferencia al vendedor, el delivery cobra 63.000 (83.000 − 20.000) y a rendir queda 63.000 − 38.000.
-    await user.click(screen.getByRole('radio', { name: /Pago mixto/ }))
-    await user.type(screen.getByLabelText('Transferido al vendedor'), '20000')
-    expect(screen.getByText('El delivery cobra en efectivo: 63.000 Gs')).toBeInTheDocument()
-    expect(within(resumen).getByText('25.000 Gs')).toBeInTheDocument()
+    // Solo se ofrece contraentrega: la transferencia y el pago mixto quedaron para los pedidos que ya los tenían.
+    expect(screen.getByRole('radio', { name: /Cobro contraentrega/ })).toBeChecked()
+    expect(screen.queryByRole('radio', { name: /Transferencia al vendedor|Pago mixto/ })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Crear pedido' }))
 
     expect(await screen.findByText(/Pedido #62 creado/)).toBeInTheDocument()
     expect(body).toMatchObject({
       productos: [{ catalogoId: remera._id, varianteId: remera.variantes[0]._id, cantidad: 1, precioUnitario: 45000 }],
-      montoTransferencia: 20000,
     })
+    expect(body).not.toHaveProperty('montoTransferencia')
     expect(body).not.toHaveProperty('pagoDirectoVendedor')
     expect(body).not.toHaveProperty('vendedorId')
   })
@@ -1033,5 +1037,25 @@ describe('boleta de depósito (CU-17)', () => {
     renderApp(`/entregas/${pedido._id}`, { usuario: delivery })
     expect(await screen.findByRole('button', { name: /Marcar como entregado/ })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Boleta de depósito' })).not.toBeInTheDocument()
+  })
+})
+
+describe('forma de cobro al editar', () => {
+  it.each([
+    ['contraentrega', {}, 1],
+    ['pago mixto', { montoTransferencia: 100000, montoTotal: 250000 }, 2],
+  ])('un pedido con %s solo ofrece contraentrega y lo que ya tenía', async (_caso, cobro, cantidad) => {
+    const pedido = makePedido(cobro)
+    server.use(
+      http.get(`${API}/pedidos/:id`, () => HttpResponse.json(pedido)),
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([makeZona()]))),
+    )
+    const { user } = renderApp(`/admin/pedidos/${pedido._id}/editar`, { usuario: makeUsuario('ADMIN') })
+    const contraentrega = await screen.findByRole('radio', { name: /Cobro contraentrega/ })
+    const grupo = within(screen.getByRole('group', { name: '¿Cómo paga el cliente?' }))
+    expect(grupo.getAllByRole('radio')).toHaveLength(cantidad)
+    // Pasarlo a contraentrega no hace desaparecer la opción guardada: se puede volver atrás.
+    await user.click(contraentrega)
+    expect(grupo.getAllByRole('radio')).toHaveLength(cantidad)
   })
 })

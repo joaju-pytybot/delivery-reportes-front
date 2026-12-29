@@ -117,6 +117,7 @@ export function useAccionPedido() {
         total={totalCliente(pendiente.pedido)}
         value={metodo}
         onChange={setMetodo}
+        metodoGuardado={metodoCobro(pendiente.pedido)}
         transferencia={transferencia}
         onTransferenciaChange={setTransferencia}
         disabled={mutation.isPending}
