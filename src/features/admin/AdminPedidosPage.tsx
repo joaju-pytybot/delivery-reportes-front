@@ -15,6 +15,7 @@ import { useFiltrosURL } from '@/features/pedidos/useFiltrosURL'
 import { useUsuariosPorRol } from '@/features/usuarios/api'
 import { useZonas } from '@/features/zonas/api'
 import { getErrorMessage } from '@/lib/api/client'
+import { AvisoDuplicados } from './AvisoDuplicados'
 
 /** El admin ve todos los pedidos, con filtros por vendedor y delivery. */
 export function AdminPedidosPage() {
@@ -65,6 +66,7 @@ export function AdminPedidosPage() {
           </div>
         }
       />
+      <AvisoDuplicados />
       <PedidoFiltrosBar
         filtros={filtros}
         onChange={setFiltros}

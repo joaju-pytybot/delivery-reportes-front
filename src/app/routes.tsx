@@ -69,6 +69,7 @@ export const routes: RouteObject[] = [
                 children: [
                   { path: '/admin/pedidos', lazy: async () => ({ Component: (await admin()).AdminPedidos }) },
                   { path: '/admin/pedidos/nuevo', lazy: async () => ({ Component: (await admin()).AdminNuevoPedido }) },
+                  { path: '/admin/pedidos/duplicados', lazy: async () => ({ Component: (await admin()).Duplicados }) },
                   { path: '/admin/pedidos/:id', lazy: async () => ({ Component: (await admin()).AdminDetallePedido }) },
                   { path: '/admin/pedidos/:id/editar', lazy: async () => ({ Component: (await admin()).AdminEditarPedido }) },
                   { path: '/admin/deliverys', lazy: async () => ({ Component: (await admin()).Deliverys }) },

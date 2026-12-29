@@ -127,6 +127,8 @@ src/
 - **Proveedores (CU-32):** es un permiso del vendedor (`puedeCargarProductos`), no un rol: el admin lo da en Usuarios → Editar. Carga con su precio en
   Catálogo → pestaña "Mis productos" y el producto no se vende hasta que el admin pone el precio a vendedores (`precioProveedor: null` mientras tanto). Si el proveedor sube
   su precio o reactiva un archivado, vuelve a esperar. Su stock está en consignación: no es una compra de la empresa. `proveedorId: null` es la empresa.
+- **Posibles duplicados (CU-33):** `/admin/pedidos/duplicados`, a la que se llega por el aviso de Pedidos. Muestra juntos los pedidos sin entregar del
+  mismo teléfono y producto; el admin se queda con uno (los otros se cancelan) o los marca como compras distintas.
 - **Pago directo al vendedor:** el delivery no cobra (`montoTotal = 0`) y a rendir = −delivery.
 - **Costos:** el delivery nunca los recibe; el vendedor y el admin ven costo y ganancia.
 - **Boleta de depósito (CU-17):** la foto se comprime a JPEG en el navegador y se sube directo a

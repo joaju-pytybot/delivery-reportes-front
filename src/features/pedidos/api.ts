@@ -3,7 +3,7 @@ import { catalogoKeys } from '@/features/catalogo/api'
 import { apiFetch } from '@/lib/api/client'
 import { finDiaExclusivoISO, inicioDiaISO } from '@/lib/format'
 import type { Paginated } from '@/lib/types'
-import type { CreatePedidoPayload, Estado, Pedido, PedidoFiltros, UpdatePedidoPayload } from './types'
+import type { CreatePedidoPayload, Estado, Pedido, PedidoFiltros, Producto, UpdatePedidoPayload } from './types'
 
 export type Transicion = 'tomar' | 'entregar' | 'cancelar'
 
@@ -50,6 +50,10 @@ export const pedidosApi = {
     apiFetch<ResumenVendedor>(`/pedidos/resumen-vendedor/${id}`, {
       query: { desde: desde ? inicioDiaISO(desde) : undefined, hasta: hasta ? finDiaExclusivoISO(hasta) : undefined },
     }),
+  /** CU-33: pedidos del mismo cliente con el mismo producto. Solo ADMIN, igual que resolverlos o descartarlos. */
+  duplicados: () => apiFetch<Duplicados>('/pedidos/duplicados'),
+  resolverDuplicados: (body: ResolverDuplicadosBody) => apiFetch<{ cancelados: number }>('/pedidos/duplicados/resolver', { method: 'POST', body }),
+  descartarDuplicados: (ids: string[]) => apiFetch<{ descartados: number }>('/pedidos/duplicados/descartar', { method: 'POST', body: { ids } }),
   rendicion: (body: RendicionBody) => apiFetch<{ actualizados: number }>('/pedidos/rendicion', { method: 'POST', body }),
   /** CU-28: registrar (o deshacer) el pago del envío a los deliverys tercerizados. Solo ADMIN. */
   pagoDelivery: (body: PagoDeliveryBody) => apiFetch<{ actualizados: number }>('/pedidos/pago-delivery', { method: 'POST', body }),
@@ -83,6 +87,39 @@ async function contarPorRepartidor(repartidorId: string, rango: RangoFechas): Pr
   const contar = async (estado: Estado) => (await pedidosApi.list({ ...rango, repartidorId, estado, limite: 1 })).total
   const [asignados, tomados, entregados, cancelados] = await Promise.all([contar('INICIADO'), contar('TOMADO'), contar('ENTREGADO'), contar('CANCELADO')])
   return { asignados, tomados, entregados, cancelados }
+}
+
+/** Un pedido de la lista de duplicados: solo lo que hace falta para compararlo con los otros. */
+export type PedidoDuplicado = Pick<
+  Pedido,
+  | '_id' | 'numero' | 'estado' | 'vendedorId' | 'vendedorNombre' | 'vendedorContacto' | 'repartidorId' | 'zonaNombre' | 'nombreCliente'
+  | 'contactoCliente' | 'ubicacionEntrega' | 'totalVenta' | 'fechaPedido' | 'entregadoAt' | 'createdAt'
+> & {
+  productos: Pick<Producto, 'nombre' | 'cantidad' | 'precioUnitario' | 'catalogoId'>[]
+  repartidor: { nombre: string; contacto: string } | null
+  /** Los pedidos abiertos que se cancelan si el cliente se queda con este. */
+  reemplaza: string[]
+}
+
+export interface GrupoDuplicado {
+  /** Algún producto se escribió a mano: lo único seguro es que coincide el teléfono. */
+  posible: boolean
+  mismoVendedor: boolean
+  /** Productos del catálogo que se repiten; vacío si todos se escribieron a mano. */
+  productos: string[]
+  /** Del más viejo al más nuevo. */
+  pedidos: PedidoDuplicado[]
+}
+
+export interface Duplicados {
+  datos: GrupoDuplicado[]
+  total: number
+}
+
+/** `estado` es el que vio el admin: si el pedido cambió mientras tanto, la API no cancela nada (409). */
+export interface ResolverDuplicadosBody {
+  conservar: string
+  cancelar: { id: string; estado: Estado }[]
 }
 
 /** Carga en curso (Asignado + Tomado) por delivery y por zona (CU-14). */
@@ -265,6 +302,34 @@ export function useRendicion() {
   return useMutation({
     mutationFn: pedidosApi.rendicion,
     onSettled: () => Promise.all([queryClient.invalidateQueries({ queryKey: pedidoKeys.lists }), queryClient.invalidateQueries({ queryKey: ['pedido'] })]),
+  })
+}
+
+/** CU-33. Comparte el prefijo 'pedidos': se actualiza con cada cambio de pedido. */
+export function useDuplicados() {
+  return useQuery({ queryKey: ['pedidos', 'duplicados'], queryFn: pedidosApi.duplicados })
+}
+
+/** Al terminar, también con error: un 409 significa que los pedidos cambiaron y la lista quedó vieja. */
+export function useResolverDuplicados() {
+  const queryClient = useQueryClient()
+  const refrescarCatalogo = useRefrescarCatalogo()
+  return useMutation({
+    mutationFn: pedidosApi.resolverDuplicados,
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: pedidoKeys.lists }),
+        queryClient.invalidateQueries({ queryKey: ['pedido'] }),
+        refrescarCatalogo(),
+      ]),
+  })
+}
+
+export function useDescartarDuplicados() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: pedidosApi.descartarDuplicados,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: pedidoKeys.lists }),
   })
 }
 
