@@ -121,6 +121,7 @@ src/
   editen antes de que alguien los tome: ahí pasan a sumarlo (`envioAparte`, ver `cobraEnvioAparte` en `features/pedidos/cobro.ts`).
 - **Delivery tercerizado (CU-28):** el admin lo tilda en Deliverys y carga su tarifa por zona. Rinde todo lo que cobró y se le
   paga aparte (`pagoDelivery`, fijado al entregar). El precio de la zona no cambia y solo el admin ve estos datos.
+- **Detalle de un delivery:** Usuarios → Ver detalle. La API no tiene un resumen propio: los números son el `total` de `GET /pedidos` por estado.
 - **Fulfillment (CU-31):** la empresa le cobra al vendedor un monto por pedido, que el admin cambia en el detalle del vendedor. Queda
   fijado en el pedido al crearlo (`costoFulfillment`; ausente en los viejos = no paga) y se descuenta de su ganancia y su saldo, no de "a rendir".
 - **Proveedores (CU-32):** es un permiso del vendedor (`puedeCargarProductos`), no un rol: el admin lo da en Usuarios → Editar. Carga con su precio en

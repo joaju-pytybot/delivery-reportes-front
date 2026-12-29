@@ -1,5 +1,6 @@
 import { AdminPedidosPage } from '@/features/admin/AdminPedidosPage'
 import { DeliverysPage } from '@/features/admin/DeliverysPage'
+import { RepartidorDetallePage } from '@/features/admin/RepartidorDetallePage'
 import { UsuariosPage } from '@/features/admin/UsuariosPage'
 import { VendedorDetallePage } from '@/features/admin/VendedorDetallePage'
 import { ZonasPage } from '@/features/admin/ZonasPage'
@@ -25,6 +26,7 @@ export const NuevoProductoCatalogo = NuevoProductoGeneralPage
 export const DetalleProductoCatalogo = () => <ProductoGeneralPage basePath="/admin/catalogo" />
 export const Usuarios = UsuariosPage
 export const DetalleVendedor = VendedorDetallePage
+export const DetalleRepartidor = RepartidorDetallePage
 export const Saldos = SaldosPage
 export const SaldoVendedor = AdminSaldoVendedorPage
 export const Estadisticas = EstadisticasPage

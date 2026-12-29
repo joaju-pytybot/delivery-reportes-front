@@ -80,6 +80,7 @@ export const routes: RouteObject[] = [
                   { path: '/admin/catalogo/:id', lazy: async () => ({ Component: (await admin()).DetalleProductoCatalogo }) },
                   { path: '/admin/usuarios', lazy: async () => ({ Component: (await admin()).Usuarios }) },
                   { path: '/admin/usuarios/:vendedorId', lazy: async () => ({ Component: (await admin()).DetalleVendedor }) },
+                  { path: '/admin/usuarios/deliverys/:repartidorId', lazy: async () => ({ Component: (await admin()).DetalleRepartidor }) },
                   { path: '/admin/estadisticas', lazy: async () => ({ Component: (await admin()).Estadisticas }) },
                 ],
               },

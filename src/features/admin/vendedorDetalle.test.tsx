@@ -19,9 +19,9 @@ function resumen(overrides: Partial<ResumenVendedor> = {}): ResumenVendedor {
 }
 
 describe('detalle de un vendedor (CU-30)', () => {
-  it('se abre desde Usuarios, solo para vendedores', async () => {
+  it('se abre desde Usuarios; un administrador no tiene detalle', async () => {
     server.use(
-      http.get(`${API}/usuarios`, () => HttpResponse.json(paginated([vendedor, makeUsuario('REPARTIDOR')]))),
+      http.get(`${API}/usuarios`, () => HttpResponse.json(paginated([vendedor, makeUsuario('ADMIN')]))),
       http.get(`${API}/pedidos/resumen-vendedor/${vendedor._id}`, () => HttpResponse.json(resumen())),
     )
     const { user, router } = renderApp('/admin/usuarios', { usuario: makeUsuario('ADMIN') })

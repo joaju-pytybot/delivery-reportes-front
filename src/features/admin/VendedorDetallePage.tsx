@@ -1,10 +1,9 @@
-import { useState, type ReactNode } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { useState } from 'react'
+import { Link, useParams } from 'react-router'
 import { Button, ButtonLink } from '@/components/ui/Button'
-import { Badge, Card, CardSection, ErrorState, PageHeader } from '@/components/ui/Card'
-import { cn } from '@/components/ui/cn'
+import { Badge, CardSection, ErrorState, PageHeader } from '@/components/ui/Card'
 import { Dialog } from '@/components/ui/Dialog'
-import { Field, Input } from '@/components/ui/Field'
+import { Field } from '@/components/ui/Field'
 import { Icon } from '@/components/ui/Icon'
 import { MoneyInput } from '@/components/ui/MoneyInput'
 import { PageLoader } from '@/components/ui/Spinner'
@@ -14,34 +13,16 @@ import { TelLink } from '@/features/pedidos/components/PedidoDetalle'
 import { useGuardarUsuario } from '@/features/usuarios/api'
 import { getErrorMessage } from '@/lib/api/client'
 import { formatGs } from '@/lib/format'
-
-const FECHA = /^\d{4}-\d{2}-\d{2}$/
+import { Contador } from './Contador'
+import { RangoFechas } from './RangoFechas'
+import { useRangoURL } from './useRangoURL'
 
 /** CU-30: cómo van los pedidos de un vendedor y cuántos entregados falta pagarle (se paga en Saldos, CU-23). También se define su fulfillment (CU-31). */
 export function VendedorDetallePage() {
   const { vendedorId = '' } = useParams()
-  const [params, setParams] = useSearchParams()
-  const fecha = (clave: 'desde' | 'hasta') => {
-    const valor = params.get(clave)
-    return valor && FECHA.test(valor) ? valor : undefined
-  }
-  const desde = fecha('desde')
-  const hasta = fecha('hasta')
-  const rangoInvalido = Boolean(desde && hasta && desde > hasta)
-  const rango = rangoInvalido ? {} : { desde, hasta }
+  const fechas = useRangoURL()
+  const { rango } = fechas
   const query = useResumenVendedor(vendedorId, rango)
-
-  function filtrar(clave: 'desde' | 'hasta', valor: string) {
-    setParams(
-      (actuales) => {
-        const nuevos = new URLSearchParams(actuales)
-        if (valor) nuevos.set(clave, valor)
-        else nuevos.delete(clave)
-        return nuevos
-      },
-      { replace: true },
-    )
-  }
 
   return (
     <>
@@ -66,19 +47,7 @@ export function VendedorDetallePage() {
           />
           <div className="space-y-5">
             <CardSection title="Pedidos">
-              <div className="mb-4 flex flex-wrap items-end gap-3">
-                <Field label="Fecha desde" className="w-40">
-                  {(a11y) => <Input {...a11y} type="date" value={desde ?? ''} max={hasta} onChange={(event) => filtrar('desde', event.target.value)} />}
-                </Field>
-                <Field label="Hasta" className="w-40" error={rangoInvalido ? 'Debe ser posterior a "desde"' : undefined}>
-                  {(a11y) => <Input {...a11y} type="date" value={hasta ?? ''} min={desde} onChange={(event) => filtrar('hasta', event.target.value)} />}
-                </Field>
-                {(desde || hasta) && (
-                  <Button variant="ghost" onClick={() => setParams({}, { replace: true })}>
-                    Ver todo
-                  </Button>
-                )}
-              </div>
+              <RangoFechas {...fechas} />
               <Contadores vendedorId={vendedorId} pedidos={query.data.pedidos} rango={rango} />
             </CardSection>
             <Pagos vendedorId={vendedorId} pagos={query.data.pagos} />
@@ -216,26 +185,5 @@ function FulfillmentDialog({ vendedor, fulfillment, onClose }: { vendedor: Resum
         )}
       </form>
     </Dialog>
-  )
-}
-
-function Contador({ label, valor, to, nota, destacado }: { label: string; valor: number; to?: string; nota?: ReactNode; destacado?: boolean }) {
-  return (
-    <li>
-      <Card className={cn('relative h-full p-3 shadow-none sm:p-4', destacado && 'border-naranja/30 bg-naranja-50/40', to && 'transition-colors hover:border-celeste hover:bg-celeste-50/50')}>
-        {to ? (
-          <Link to={to} className="text-sm font-semibold text-azul after:absolute after:inset-0 after:rounded-2xl">
-            {label}
-            <span className="sr-only">: {valor}</span>
-          </Link>
-        ) : (
-          <p className="text-sm font-semibold text-gris">{label}</p>
-        )}
-        <p aria-hidden={to ? true : undefined} className={cn('tabular mt-1 text-2xl font-extrabold', destacado ? 'text-naranja-700' : valor ? 'text-azul-900' : 'text-gris')}>
-          {valor}
-        </p>
-        {nota && <p className="text-xs text-gris">{nota}</p>}
-      </Card>
-    </li>
   )
 }

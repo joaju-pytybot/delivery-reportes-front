@@ -70,6 +70,21 @@ export interface ResumenVendedor {
   pagos: { entregados: number; pagados: number; porPagar: number; sinSaldo: number }
 }
 
+/** Pedidos que un delivery tiene a su nombre, por estado, según las fechas elegidas (fecha del pedido). */
+export interface ConteoRepartidor {
+  asignados: number
+  tomados: number
+  entregados: number
+  cancelados: number
+}
+
+/** La API no tiene un resumen por delivery como el del vendedor: se usa el total del listado de cada estado. */
+async function contarPorRepartidor(repartidorId: string, rango: RangoFechas): Promise<ConteoRepartidor> {
+  const contar = async (estado: Estado) => (await pedidosApi.list({ ...rango, repartidorId, estado, limite: 1 })).total
+  const [asignados, tomados, entregados, cancelados] = await Promise.all([contar('INICIADO'), contar('TOMADO'), contar('ENTREGADO'), contar('CANCELADO')])
+  return { asignados, tomados, entregados, cancelados }
+}
+
 /** Carga en curso (Asignado + Tomado) por delivery y por zona (CU-14). */
 export interface CargaZona {
   zonaId: string
@@ -143,6 +158,16 @@ export function useResumenVendedor(id: string, rango: RangoFechas) {
     queryFn: () => pedidosApi.resumenVendedor(id, rango),
     // Al cambiar las fechas quedan los números anteriores; los de otro vendedor, no.
     placeholderData: (previo) => (previo?.vendedor._id === id ? previo : undefined),
+  })
+}
+
+/** Solo ADMIN. Como el del vendedor, se refresca con cada cambio de pedido. */
+export function useConteoRepartidor(id: string, rango: RangoFechas) {
+  return useQuery({
+    queryKey: ['pedidos', 'conteo-repartidor', id, rango],
+    queryFn: () => contarPorRepartidor(id, rango),
+    // Al cambiar las fechas quedan los números anteriores; los de otro delivery, no.
+    placeholderData: (previo, anterior) => (anterior?.queryKey[2] === id ? previo : undefined),
   })
 }
 
