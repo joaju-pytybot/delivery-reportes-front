@@ -81,11 +81,12 @@ function Contadores({ vendedorId, pedidos, rango }: { vendedorId: string; pedido
 /** Lo que ya se le pagó y lo que falta, de todas las fechas: un filtro no puede esconder una deuda vieja. */
 function Pagos({ vendedorId, pagos }: { vendedorId: string; pagos: ResumenVendedor['pagos'] }) {
   const envios = pagos.noRecibidosPorPagar ?? 0
+  const porRendir = pagos.porRendir ?? 0
   return (
     <CardSection
       title="Pagos al vendedor"
       action={
-        pagos.porPagar + envios > 0 ? (
+        pagos.porPagar + envios + porRendir > 0 ? (
           <ButtonLink size="sm" to={`/admin/saldos/${vendedorId}`}>
             Ver saldo
           </ButtonLink>
@@ -99,6 +100,7 @@ function Pagos({ vendedorId, pagos }: { vendedorId: string; pagos: ResumenVended
       </p>
       <ul className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <Contador label="Por pagar" valor={pagos.porPagar} to={`/admin/saldos/${vendedorId}`} destacado={pagos.porPagar > 0} />
+        {porRendir > 0 && <Contador label="Esperan la rendición" valor={porRendir} to={`/admin/saldos/${vendedorId}`} nota="Falta que rinda el delivery" />}
         <Contador label="Pagados" valor={pagos.pagados} to={`/admin/saldos/${vendedorId}?tab=liquidados`} />
         {envios > 0 && <Contador label="No recibidos por cobrarle" valor={envios} to={`/admin/saldos/${vendedorId}`} nota="Debe el envío" destacado />}
         {pagos.sinSaldo > 0 && <Contador label="Fuera de Saldos" valor={pagos.sinSaldo} nota="Sin productos del catálogo" />}

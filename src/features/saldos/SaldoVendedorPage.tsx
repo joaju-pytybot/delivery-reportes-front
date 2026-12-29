@@ -16,7 +16,7 @@ import type { Pedido } from '@/features/pedidos/types'
 import { useUsuariosPorRol } from '@/features/usuarios/api'
 import { getErrorMessage } from '@/lib/api/client'
 import { formatFecha, formatFechaHora, formatGs, toISODate } from '@/lib/format'
-import { useLiquidacion, usePedidosSaldo, useSaldos, type LiquidacionBody, type SaldoVendedor } from './api'
+import { useLiquidacion, usePedidosPorRendir, usePedidosSaldo, useSaldos, type LiquidacionBody, type SaldoVendedor } from './api'
 import { agruparPorPago, despuesDelCorte, pedidosDelSaldo, plural, saldoPedido, sentidoSaldo, type Pago } from './saldo'
 import { SaldoMonto } from './SaldoMonto'
 
@@ -61,8 +61,8 @@ export function SaldoVendedorPage({ vendedorId, quien, volver }: Props) {
         title={esAdmin ? `Saldo de ${nombre ?? 'vendedor'}` : 'Mi saldo'}
         description={
           esAdmin
-            ? 'Pedidos entregados de este vendedor con productos del catálogo, y los envíos de los no recibidos. Marcá el saldo como pagado cuando se lo pagues (o te pague) fuera del sistema.'
-            : 'Lo que la empresa te debe (o vos le debés) por tus pedidos entregados con productos del catálogo: lo que hay que rendir menos esos productos y el fulfillment. Si el cliente no recibió el pedido, debés solo el envío.'
+            ? 'Pedidos entregados y rendidos de este vendedor con productos del catálogo, y los envíos de los no recibidos. Marcá el saldo como pagado cuando se lo pagues (o te pague) fuera del sistema.'
+            : 'Lo que la empresa te debe (o vos le debés) por tus pedidos entregados con productos del catálogo: lo que rindió el delivery menos esos productos y el fulfillment. Si el cliente no recibió el pedido, debés solo el envío.'
         }
       />
       <div className="mb-5">
@@ -94,7 +94,7 @@ export function SaldoVendedorPage({ vendedorId, quien, volver }: Props) {
             {pedidos.data.total === 0 ? (
               <EmptyState
                 title={liquidado ? 'Todavía no hay pagos registrados' : 'No hay pedidos pendientes'}
-                description={liquidado ? 'Cuando se marque un saldo como pagado, aparece acá.' : 'Los pedidos entregados con productos del catálogo y los no recibidos aparecen acá hasta que se liquida su saldo.'}
+                description={liquidado ? 'Cuando se marque un saldo como pagado, aparece acá.' : 'Los pedidos con productos del catálogo aparecen acá cuando el delivery rinde lo que cobró, y los no recibidos, hasta que se liquida su saldo.'}
               />
             ) : liquidado ? (
               <Pagos pagos={agruparPorPago(pedidos.data.datos)} quien={quien} />
@@ -102,6 +102,7 @@ export function SaldoVendedorPage({ vendedorId, quien, volver }: Props) {
               <Pendientes pedidos={pedidos.data.datos} hasta={saldos.data.hasta} quien={quien} />
             )}
             <Pagination pagina={pedidos.data.pagina} limite={pedidos.data.limite} total={pedidos.data.total} onChange={(value) => cambiar({ pagina: value })} />
+            {!liquidado && fila?.porRendir && fila.porRendir.pedidos > 0 && <PorRendir vendedorId={vendedorId} porRendir={fila.porRendir} quien={quien} />}
           </div>
         </div>
       )}
@@ -133,12 +134,18 @@ function ResumenSaldo({ fila, hasta, quien, nombre, vendedorId }: { fila?: Saldo
         <Fila label="Productos del catálogo" valor={fila?.costoCatalogo ? `− ${formatGs(fila.costoCatalogo)}` : '—'} />
         <Fila label="Fulfillment" valor={fila?.fulfillment ? `− ${formatGs(fila.fulfillment)}` : '—'} />
       </dl>
+      {pendiente && fila?.porRendir && fila.porRendir.pedidos > 0 && (
+        <div className="tabular border-t border-linea px-5 py-4 text-sm">
+          <Fila label="Espera la rendición" valor={`${fila.porRendir.saldo < 0 ? '− ' : ''}${formatGs(Math.abs(fila.porRendir.saldo))}`} />
+          <p className="mt-1 text-xs text-gris">{plural(fila.porRendir.pedidos, 'pedido entregado', 'pedidos entregados')}. Todavía no está en el saldo.</p>
+        </div>
+      )}
       {quien === 'admin' && pendiente && fila && fila.pedidos > 0 && (
         <div className="border-t border-linea px-5 py-4">
           <Button block onClick={() => setPagando(true)}>
             <Icon name="check" className="size-4" /> Marcar como pagado
           </Button>
-          <p className="mt-2 text-xs text-gris">Lo entregado después del corte queda pendiente para el próximo pago.</p>
+          <p className="mt-2 text-xs text-gris">Lo entregado o rendido después del corte queda pendiente para el próximo pago.</p>
         </div>
       )}
       {pagando && fila && hasta && (
@@ -263,6 +270,34 @@ function Pendientes({ pedidos, hasta, quien }: { pedidos: Pedido[]; hasta: strin
             setSeleccion(new Set())
           }}
         />
+      )}
+    </CardSection>
+  )
+}
+
+/** Entregados que todavía no están en el saldo: falta que el delivery rinda lo que cobró. No se pueden pagar. */
+function PorRendir({ vendedorId, porRendir, quien }: { vendedorId: string; porRendir: { pedidos: number }; quien: Quien }) {
+  const pedidos = usePedidosPorRendir(vendedorId)
+  return (
+    <CardSection title="Esperan la rendición" className="mt-5">
+      <p className="mb-3 text-xs text-gris">
+        Ya se entregaron, pero el delivery todavía no rindió lo que cobró. {quien === 'admin' ? 'Entran en el saldo cuando se marcan como rendidos.' : 'Entran en tu saldo cuando lo rinda.'}
+      </p>
+      {pedidos.isPending ? (
+        <PageLoader />
+      ) : pedidos.isError ? (
+        <ErrorState message={getErrorMessage(pedidos.error)} onRetry={() => pedidos.refetch()} />
+      ) : (
+        <>
+          <ul className="-my-3 divide-y divide-linea">
+            {pedidos.data.datos.map((pedido) => (
+              <PedidoSaldoFila key={pedido._id} pedido={pedido} quien={quien} />
+            ))}
+          </ul>
+          {porRendir.pedidos > pedidos.data.datos.length && (
+            <p className="mt-4 text-xs text-gris">Se muestran los {pedidos.data.datos.length} más nuevos de {porRendir.pedidos}.</p>
+          )}
+        </>
       )}
     </CardSection>
   )

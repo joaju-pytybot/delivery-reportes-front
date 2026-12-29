@@ -33,6 +33,14 @@ describe('detalle de un vendedor (CU-30)', () => {
     expect(await screen.findByRole('heading', { name: vendedor.nombre })).toBeInTheDocument()
   })
 
+  it('cuenta aparte los entregados que esperan la rendición del delivery', async () => {
+    const pagos = { entregados: 3, pagados: 1, porPagar: 0, porRendir: 2, sinSaldo: 0 }
+    server.use(http.get(`${API}/pedidos/resumen-vendedor/${vendedor._id}`, () => HttpResponse.json(resumen({ pagos }))))
+    renderApp(ruta, { usuario: makeUsuario('ADMIN') })
+    expect(await screen.findByRole('link', { name: /Esperan la rendición: 2/ })).toHaveAttribute('href', `/admin/saldos/${ids.VENDEDOR}`)
+    expect(screen.getByRole('link', { name: 'Ver saldo' })).toBeInTheDocument()
+  })
+
   it('cada número abre el listado filtrado, y los pagos llevan a Saldos', async () => {
     server.use(http.get(`${API}/pedidos/resumen-vendedor/${vendedor._id}`, () => HttpResponse.json(resumen())))
     renderApp(ruta, { usuario: makeUsuario('ADMIN') })

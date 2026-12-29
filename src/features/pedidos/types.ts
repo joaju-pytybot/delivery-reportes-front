@@ -191,6 +191,8 @@ export interface Pedido {
   /** Cuándo el delivery rindió lo que cobró (CU-18); null mientras está pendiente. */
   rendidoAt?: string | null
   rendidoPor?: string | null
+  /** Cuándo se registró la rendición (`rendidoAt` puede ser un día anterior): desde ahí cuenta en el saldo. No viene en las viejas. */
+  rendicionRegistradaAt?: string | null
   /**
    * CU-28, solo ADMIN. Se fijan al entregar: si lo llevó un tercerizado y cuánto se le paga por el envío
    * (null: la zona no tenía tarifa). `pagoDeliveryAt` es cuándo se le pagó; null mientras está pendiente.
@@ -255,6 +257,8 @@ export interface PedidoFiltros {
   envioPagado?: boolean
   /** CU-23: entregados y no recibidos con el saldo ya liquidado al vendedor (true) o pendiente (false). */
   liquidado?: boolean
+  /** CU-23: entregados que entran en el saldo del vendedor recién cuando el delivery rinda. `liquidado` no los trae. */
+  saldoPorRendir?: true
   pagina?: number
   limite?: number
 }

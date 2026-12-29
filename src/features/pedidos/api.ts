@@ -81,8 +81,11 @@ export interface ResumenVendedor {
   fulfillment?: { porPedido: number; porDefecto: number; personalizado: boolean }
   /** Según las fechas elegidas (fecha del pedido). */
   pedidos: { creados: number; enCurso: number; entregados: number; cancelados: number; /** CU-34; no están en `cancelados`. */ noRecibidos?: number }
-  /** De todos sus entregados, sin importar las fechas. `sinSaldo`: los que no entran en Saldos (CU-23). */
-  pagos: { entregados: number; pagados: number; porPagar: number; sinSaldo: number; /** CU-34: envíos que todavía debe. */ noRecibidosPorPagar?: number }
+  /**
+   * De todos sus entregados, sin importar las fechas. `porRendir`: esperan la rendición del delivery para entrar en
+   * Saldos (no viene en APIs anteriores). `sinSaldo`: los que no entran en Saldos (CU-23).
+   */
+  pagos: { entregados: number; pagados: number; porPagar: number; porRendir?: number; sinSaldo: number; /** CU-34: envíos que todavía debe. */ noRecibidosPorPagar?: number }
 }
 
 /** Pedidos que un delivery tiene a su nombre, por estado, según las fechas elegidas (fecha del pedido). */
@@ -268,7 +271,7 @@ function useRefrescarCatalogo() {
 
 /**
  * Desde CU-26 el admin puede cambiar un pedido entregado, y eso deshace su rendición o su liquidación:
- * cualquier cambio de pedido refresca también el reporte de saldos. Es la clave `saldosKeys.all`,
+ * cualquier cambio de pedido, y cada rendición, refresca también el reporte de saldos. Es la clave `saldosKeys.all`,
  * escrita acá para no importar saldos (que ya importa pedidos).
  */
 const SALDOS = ['saldos'] as const
@@ -342,7 +345,13 @@ export function useRendicion() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: pedidosApi.rendicion,
-    onSettled: () => Promise.all([queryClient.invalidateQueries({ queryKey: pedidoKeys.lists }), queryClient.invalidateQueries({ queryKey: ['pedido'] })]),
+    // Lo que rinde el delivery es lo que entra en el saldo de los vendedores (CU-23).
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: pedidoKeys.lists }),
+        queryClient.invalidateQueries({ queryKey: ['pedido'] }),
+        queryClient.invalidateQueries({ queryKey: SALDOS }),
+      ]),
   })
 }
 

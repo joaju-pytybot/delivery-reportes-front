@@ -124,6 +124,8 @@ src/
 - **Detalle de un delivery:** Usuarios → Ver detalle. La API no tiene un resumen propio: los números son el `total` de `GET /pedidos` por estado.
 - **Fulfillment (CU-31):** la empresa le cobra al vendedor un monto por pedido, que el admin cambia en el detalle del vendedor. Queda
   fijado en el pedido al crearlo (`costoFulfillment`; ausente en los viejos = no paga) y se descuenta de su ganancia y su saldo, no de "a rendir".
+- **Saldo y rendición (CU-23):** lo entregado desde el 01/01/2027 entra en el saldo del vendedor cuando el delivery rinde lo que cobró; mientras tanto se
+  muestra aparte (`porRendir`) y no se puede pagar. La regla la aplica la API: `esperaRendicion` en `features/saldos/saldo.ts` solo la explica en pantalla.
 - **Proveedores (CU-32):** es un permiso del vendedor (`puedeCargarProductos`), no un rol: el admin lo da en Usuarios → Editar. Carga con su precio en
   Catálogo → pestaña "Mis productos" y el producto no se vende hasta que el admin pone el precio a vendedores (`precioProveedor: null` mientras tanto). Si el proveedor sube
   su precio o reactiva un archivado, vuelve a esperar. Su stock está en consignación: no es una compra de la empresa. `proveedorId: null` es la empresa.

@@ -20,13 +20,20 @@ export interface SaldoVendedor {
   fulfillment?: number
   /** montoARendir − costoCatalogo − fulfillment. Positivo: la empresa le debe; negativo: el vendedor le debe a la empresa. */
   saldo: number
+  /** Entregados que no están en nada de lo anterior hasta que el delivery rinda, y lo que van a sumar al saldo. No viene en APIs anteriores. */
+  porRendir?: PorRendir
+}
+
+export interface PorRendir {
+  pedidos: number
+  saldo: number
 }
 
 export interface Saldos {
   datos: SaldoVendedor[]
   /** aPagar: suma de saldos positivos. aCobrar: suma de los negativos, en positivo. */
-  totales: { pedidos: number; aPagar: number; aCobrar: number }
-  /** Corte usado (fecha de entrega, exclusivo). Hay que reenviarlo tal cual al liquidar. */
+  totales: { pedidos: number; aPagar: number; aCobrar: number; porRendir?: PorRendir }
+  /** Corte usado (entregado y rendido antes, exclusivo). Hay que reenviarlo tal cual al liquidar. */
   hasta: string
   liquidado: boolean
 }
@@ -65,6 +72,12 @@ export const LIMITE_PEDIDOS_SALDO = 100
 export function usePedidosSaldo(vendedorId: string, liquidado: boolean, pagina: number) {
   const filtros = { vendedorId, liquidado, pagina, limite: LIMITE_PEDIDOS_SALDO }
   return useQuery({ queryKey: pedidoKeys.list(filtros), queryFn: () => pedidosApi.list(filtros), placeholderData: keepPreviousData })
+}
+
+/** Entregados que esperan la rendición del delivery para entrar en el saldo: los más nuevos, hasta el límite. */
+export function usePedidosPorRendir(vendedorId: string) {
+  const filtros = { vendedorId, saldoPorRendir: true as const, limite: LIMITE_PEDIDOS_SALDO }
+  return useQuery({ queryKey: pedidoKeys.list(filtros), queryFn: () => pedidosApi.list(filtros) })
 }
 
 export function useLiquidacion() {

@@ -15,8 +15,8 @@ describe('saldos (CU-23)', () => {
   it('de uno no recibido el vendedor debe solo el envío (CU-34)', () => {
     const noRecibidoAt = '2026-12-20T15:00:00.000Z'
     expect(saldoPedido({ costoDelivery, montoARendir: 75000, totalCostoCatalogo: 40000, costoFulfillment: 7500, noRecibidoAt })).toBe(-25000)
-    expect(despuesDelCorte({ entregadoAt: null, noRecibidoAt }, '2026-12-20T14:00:00.000Z')).toBe(true)
-    expect(despuesDelCorte({ entregadoAt: null, noRecibidoAt }, '2026-12-20T16:00:00.000Z')).toBe(false)
+    expect(despuesDelCorte({ montoTotal: 100000, entregadoAt: null, noRecibidoAt }, '2026-12-20T14:00:00.000Z')).toBe(true)
+    expect(despuesDelCorte({ montoTotal: 100000, entregadoAt: null, noRecibidoAt }, '2026-12-20T16:00:00.000Z')).toBe(false)
     expect(pedidosDelSaldo({ pedidos: 1 })).toBe('1 pedido entregado')
     expect(pedidosDelSaldo({ pedidos: 3, noRecibidos: 1 })).toBe('3 pedidos (1 no recibido)')
   })
@@ -29,9 +29,20 @@ describe('saldos (CU-23)', () => {
 
   it('marca lo entregado en el corte o después', () => {
     const hasta = '2026-12-20T18:00:00.000Z'
-    expect(despuesDelCorte({ entregadoAt: '2026-12-20T17:59:59.000Z' }, hasta)).toBe(false)
-    expect(despuesDelCorte({ entregadoAt: hasta }, hasta)).toBe(true)
-    expect(despuesDelCorte({ entregadoAt: null }, hasta)).toBe(false)
+    expect(despuesDelCorte({ montoTotal: 100000, entregadoAt: '2026-12-20T17:59:59.000Z' }, hasta)).toBe(false)
+    expect(despuesDelCorte({ montoTotal: 100000, entregadoAt: hasta }, hasta)).toBe(true)
+    expect(despuesDelCorte({ montoTotal: 100000, entregadoAt: null }, hasta)).toBe(false)
+  })
+
+  it('marca lo rendido después del corte, solo si la rendición es la que lo hace entrar en el saldo', () => {
+    const hasta = '2027-01-10T18:00:00.000Z'
+    const pedido = { montoTotal: 100000, entregadoAt: '2027-01-05T15:00:00.000Z', rendicionRegistradaAt: '2027-01-10T19:00:00.000Z' }
+    expect(despuesDelCorte(pedido, hasta)).toBe(true)
+    expect(despuesDelCorte({ ...pedido, rendicionRegistradaAt: '2027-01-10T17:00:00.000Z' }, hasta)).toBe(false)
+    expect(despuesDelCorte({ ...pedido, rendicionRegistradaAt: undefined }, hasta)).toBe(false)
+    expect(despuesDelCorte({ ...pedido, montoTotal: 0 }, hasta)).toBe(false)
+    // Entregado el 31/12 a las 23:59 en Paraguay: sigue la regla anterior.
+    expect(despuesDelCorte({ ...pedido, entregadoAt: '2027-01-01T02:59:00.000Z' }, hasta)).toBe(false)
   })
 
   it('agrupa los liquidados por pago, del más reciente al más viejo', () => {

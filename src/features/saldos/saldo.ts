@@ -1,4 +1,5 @@
 import type { Pedido } from '@/features/pedidos/types'
+import { toISODate } from '@/lib/format'
 
 /**
  * Saldo de un pedido entregado: lo que hay que rendir menos lo que se le debe a la empresa por el catálogo y el fulfillment.
@@ -24,10 +25,19 @@ export function sentidoSaldo(saldo: number, quien: 'admin' | 'vendedor') {
   return 'Al día'
 }
 
-/** El pedido se entregó (o volvió sin recibirse) después del corte del reporte: no entra en "Marcar como pagado". */
-export function despuesDelCorte(pedido: Pick<Pedido, 'entregadoAt' | 'noRecibidoAt'>, hasta: string) {
-  const cierre = pedido.noRecibidoAt ?? pedido.entregadoAt
-  return Boolean(cierre) && new Date(cierre!).getTime() >= new Date(hasta).getTime()
+/** Desde este día de entrega (en Paraguay), la plata del pedido entra en el saldo recién cuando el delivery la rinde. */
+const ESPERA_RENDICION_DESDE = '2027-01-01'
+
+/** Un pedido entregado ese día (YYYY-MM-DD) espera la rendición para entrar en el saldo; si el delivery no cobró nada, no hay qué esperar. */
+export const esperaRendicion = (pedido: Pick<Pedido, 'montoTotal'>, dia: string) => pedido.montoTotal > 0 && dia >= ESPERA_RENDICION_DESDE
+
+/** El pedido se entregó, se rindió o volvió sin recibirse después del corte del reporte: no entra en "Marcar como pagado". */
+export function despuesDelCorte(pedido: Pick<Pedido, 'entregadoAt' | 'noRecibidoAt' | 'montoTotal' | 'rendicionRegistradaAt'>, hasta: string) {
+  const corte = new Date(hasta).getTime()
+  const despues = (fecha?: string | null) => Boolean(fecha) && new Date(fecha!).getTime() >= corte
+  if (pedido.noRecibidoAt) return despues(pedido.noRecibidoAt)
+  if (despues(pedido.entregadoAt)) return true
+  return Boolean(pedido.entregadoAt) && esperaRendicion(pedido, toISODate(new Date(pedido.entregadoAt!))) && despues(pedido.rendicionRegistradaAt)
 }
 
 export interface Pago {

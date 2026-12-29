@@ -1,5 +1,5 @@
-import { plural, saldoPedido } from '@/features/saldos/saldo'
-import { formatFecha, formatFechaHora, formatGs, inicioDiaISO } from '@/lib/format'
+import { esperaRendicion, plural, saldoPedido } from '@/features/saldos/saldo'
+import { formatFecha, formatFechaHora, formatGs, inicioDiaISO, toISODate } from '@/lib/format'
 import { metodoCobro, metodosCobro } from './cobro'
 import type { CambioEstadoBody } from './api'
 import { estadoLabels, etiquetaEstado, type CambioPedido, type Estado, type Pedido } from './types'
@@ -90,7 +90,9 @@ export function consecuencias(pedido: Pedido, estado: Destino, fecha?: string): 
   if (estado === 'TOMADO') lista.push('Vuelve a estar en curso, en manos del delivery, que todavía lo tiene que entregar.')
   if (estado === 'ENTREGADO') {
     lista.push(
-      `Queda entregado ${fecha ? `el ${formatDia(fecha)}` : 'ahora'}, con el cobro que tiene cargado (${metodosCobro[metodoCobro(pedido)].label}), y entra en la rendición del delivery y en el saldo del vendedor.`,
+      `Queda entregado ${fecha ? `el ${formatDia(fecha)}` : 'ahora'}, con el cobro que tiene cargado (${metodosCobro[metodoCobro(pedido)].label}), y entra en la rendición del delivery y${
+        esperaRendicion(pedido, fecha ?? toISODate()) ? ', cuando rinda,' : ''
+      } en el saldo del vendedor.`,
     )
   }
   if (estado === 'NO_RECIBIDO') {

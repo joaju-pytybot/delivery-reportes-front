@@ -117,6 +117,10 @@ describe('consecuencias (CU-26)', () => {
     const tomado = makePedido({ estado: 'TOMADO', repartidorId: ids.REPARTIDOR })
     expect(consecuencias(tomado, 'ENTREGADO', '2026-12-19')[0]).toMatch(/^Queda entregado el 19\/12\/2026, con el cobro que tiene cargado \(Cobro contraentrega\)/)
     expect(consecuencias(tomado, 'ENTREGADO')[0]).toMatch(/^Queda entregado ahora/)
+    // Desde el 01/01/2027 el saldo del vendedor espera la rendición (CU-23), salvo que el delivery no cobre nada.
+    expect(consecuencias(tomado, 'ENTREGADO', '2026-12-31')[0]).toMatch(/entra en la rendición del delivery y en el saldo del vendedor\.$/)
+    expect(consecuencias(tomado, 'ENTREGADO', '2027-01-01')[0]).toMatch(/entra en la rendición del delivery y, cuando rinda, en el saldo del vendedor\.$/)
+    expect(consecuencias({ ...tomado, montoTotal: 0 }, 'ENTREGADO', '2027-01-01')[0]).toMatch(/y en el saldo del vendedor\.$/)
   })
 })
 
