@@ -74,6 +74,27 @@ describe('el admin corrige el estado de un pedido (CU-26)', () => {
     expect(screen.getByText('Se deshizo la rendición del 20/12/2026 (350.000 Gs).')).toBeInTheDocument()
   })
 
+  it('al pasarlo a Cancelado el motivo se elige de la lista, y no queda puesto si cambia a otro estado', async () => {
+    const bodies = conPedido(entregado)
+    const { user } = renderApp(`/admin/pedidos/${entregado._id}`, { usuario: makeUsuario('ADMIN') })
+
+    await user.click(await screen.findByRole('button', { name: 'Cambiar estado' }))
+    const dialog = screen.getByRole('dialog')
+    const estado = within(dialog).getByLabelText('Nuevo estado')
+    await user.selectOptions(estado, 'CANCELADO')
+    await user.selectOptions(within(dialog).getByLabelText('Motivo'), 'El cliente no responde')
+    await user.selectOptions(estado, 'TOMADO')
+    expect(within(dialog).getByLabelText('Motivo')).toHaveValue('')
+
+    await user.selectOptions(estado, 'CANCELADO')
+    const confirmar = within(dialog).getByRole('button', { name: 'Cambiar estado' })
+    expect(confirmar).toBeDisabled()
+    await user.selectOptions(within(dialog).getByLabelText('Motivo'), 'El cliente no responde')
+    await user.click(confirmar)
+    expect(await screen.findByText('Pedido #58 ahora está cancelado.')).toBeInTheDocument()
+    expect(bodies).toEqual([{ estado: 'CANCELADO', motivo: 'El cliente no responde' }])
+  })
+
   it('corrige la fecha de un entregado: manda la fecha y no deja confirmar con la misma ni con una futura', async () => {
     const bodies = conPedido(entregado)
     const { user } = renderApp(`/admin/pedidos/${entregado._id}`, { usuario: makeUsuario('ADMIN') })

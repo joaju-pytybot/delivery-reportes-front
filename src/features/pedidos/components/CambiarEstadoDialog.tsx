@@ -7,10 +7,11 @@ import { useToast } from '@/components/ui/useToast'
 import { ApiError, getErrorMessage } from '@/lib/api/client'
 import { toISODate } from '@/lib/format'
 import { useCambiarEstado } from '../api'
-import { MAX_MOTIVO } from '../cancelacion'
+import { esMotivoPredefinido, MAX_MOTIVO } from '../cancelacion'
 import { consecuencias, opcionesEstado } from '../cambioEstado'
 import { codigoPedido } from '../numero'
 import { etiquetaEstado, type Estado, type Pedido } from '../types'
+import { MotivoCancelacionField } from './MotivoCancelacionField'
 
 /**
  * CU-26: el admin pasa el pedido a cualquier estado para corregir un error, con el motivo. Antes de
@@ -45,6 +46,8 @@ export function CambiarEstadoDialog({ pedido, onClose }: { pedido: Pedido; onClo
 
   function elegir(valor: Estado | '') {
     setEstado(valor)
+    // Un motivo de cancelación elegido de la lista no sirve para otro estado; lo escrito a mano se conserva.
+    if (valor !== 'CANCELADO' && esMotivoPredefinido(motivo)) setMotivo('')
     if (valor === 'ENTREGADO') setFecha(pedido.estado === 'ENTREGADO' ? fechaActual : hoy)
   }
 
@@ -129,23 +132,25 @@ export function CambiarEstadoDialog({ pedido, onClose }: { pedido: Pedido; onClo
           </div>
         )}
 
-        <Field
-          label="Motivo"
-          hint={`${motivo.length}/${MAX_MOTIVO} · ${
-            estado === 'CANCELADO' ? 'Lo ven el vendedor, el delivery y el administrador.' : 'Queda en el historial del pedido; solo lo ven los administradores.'
-          }`}
-        >
-          {(a11y) => (
-            <Textarea
-              {...a11y}
-              value={motivo}
-              onChange={(event) => setMotivo(event.target.value)}
-              maxLength={MAX_MOTIVO}
-              placeholder="Ej.: se marcó entregado por error"
-              disabled={cambiar.isPending}
-            />
-          )}
-        </Field>
+        {estado === 'CANCELADO' ? (
+          <MotivoCancelacionField value={motivo} onChange={setMotivo} disabled={cambiar.isPending} />
+        ) : (
+          <Field
+            label="Motivo"
+            hint={`${motivo.length}/${MAX_MOTIVO} · Queda en el historial del pedido; solo lo ven los administradores.`}
+          >
+            {(a11y) => (
+              <Textarea
+                {...a11y}
+                value={motivo}
+                onChange={(event) => setMotivo(event.target.value)}
+                maxLength={MAX_MOTIVO}
+                placeholder="Ej.: se marcó entregado por error"
+                disabled={cambiar.isPending}
+              />
+            )}
+          </Field>
+        )}
       </div>
     </Dialog>
   )

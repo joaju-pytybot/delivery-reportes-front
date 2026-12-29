@@ -481,7 +481,10 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     expect(body).toEqual({ montoTransferencia: 150000 })
   })
 
-  it('el delivery cancela un pedido que tomó (el cliente no atiende)', async () => {
+  it.each([
+    ['de la lista', 'El cliente no responde', 'El cliente no responde'],
+    ['escrito en "Otro"', 'Otro', 'Se rompió la moto'],
+  ])('el delivery cancela un pedido que tomó, con un motivo %s', async (_caso, opcion, enviado) => {
     const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id, numero: 72 })
     let cancelado = false
     let body: unknown
@@ -490,7 +493,7 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
       http.post(`${API}/pedidos/:id/cancelar`, async ({ request }) => {
         body = await request.json()
         cancelado = true
-        return HttpResponse.json({ ...tomado, estado: 'CANCELADO', canceladoAt: '2026-11-15T23:00:00.000Z', motivoCancelacion: 'El cliente no atiende' })
+        return HttpResponse.json({ ...tomado, estado: 'CANCELADO', canceladoAt: '2026-11-15T23:00:00.000Z', motivoCancelacion: enviado })
       }),
     )
     const { user } = renderApp('/entregas?tab=pendientes', { usuario: delivery })
@@ -502,16 +505,23 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     const confirmar = within(dialog).getByRole('button', { name: 'Cancelar pedido' })
     // CU-25: sin motivo (o solo espacios) no se puede confirmar.
     expect(confirmar).toBeDisabled()
-    const motivo = within(dialog).getByLabelText('Motivo')
-    await user.type(motivo, '   ')
-    expect(confirmar).toBeDisabled()
-    await user.type(motivo, 'El cliente no atiende ')
-    expect(within(dialog).getByText(/25\/500/)).toBeInTheDocument()
+    expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument()
+    await user.selectOptions(within(dialog).getByLabelText('Motivo'), opcion)
+    if (opcion === 'Otro') {
+      const texto = within(dialog).getByLabelText('Escribí el motivo')
+      expect(texto).toHaveFocus()
+      await user.type(texto, '   ')
+      expect(confirmar).toBeDisabled()
+      await user.type(texto, `${enviado} `)
+      expect(within(dialog).getByText('21/500')).toBeInTheDocument()
+    } else {
+      expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument()
+    }
     await user.click(confirmar)
 
     expect(await screen.findByText('Pedido #72 cancelado.')).toBeInTheDocument()
     expect(cancelado).toBe(true)
-    expect(body).toEqual({ motivo: 'El cliente no atiende' })
+    expect(body).toEqual({ motivo: enviado })
   })
 
   it('el detalle de un cancelado muestra el motivo y quién canceló, o "Sin motivo registrado" en los viejos', async () => {

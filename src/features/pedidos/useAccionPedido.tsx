@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog, Dialog } from '@/components/ui/Dialog'
-import { Field, Textarea } from '@/components/ui/Field'
 import { useToast } from '@/components/ui/useToast'
 import { ApiError, getErrorMessage } from '@/lib/api/client'
 import { formatGs } from '@/lib/format'
@@ -9,6 +8,7 @@ import { useTransicionPedido, type Transicion } from './api'
 import { MAX_MOTIVO } from './cancelacion'
 import { cobroToPayload, errorTransferencia, metodoCobro, totalCliente, type MetodoCobro } from './cobro'
 import { MetodoCobroSelector } from './components/MetodoCobroSelector'
+import { MotivoCancelacionField } from './components/MotivoCancelacionField'
 import { codigoPedido } from './numero'
 import type { Pedido } from './types'
 
@@ -140,19 +140,7 @@ export function useAccionPedido() {
         </>
       }
     >
-      <Field label="Motivo" hint={`${motivo.length}/${MAX_MOTIVO} · Lo ven el vendedor, el delivery y el administrador.`}>
-        {(a11y) => (
-          <Textarea
-            {...a11y}
-            value={motivo}
-            onChange={(event) => setMotivo(event.target.value)}
-            maxLength={MAX_MOTIVO}
-            placeholder="Ej.: el cliente no atiende"
-            disabled={mutation.isPending}
-            autoFocus
-          />
-        )}
-      </Field>
+      <MotivoCancelacionField value={motivo} onChange={setMotivo} disabled={mutation.isPending} autoFocus />
     </Dialog>
   ) : pendiente && (
     <ConfirmDialog
