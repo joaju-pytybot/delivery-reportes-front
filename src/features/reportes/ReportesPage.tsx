@@ -8,6 +8,7 @@ import { Icon } from '@/components/ui/Icon'
 import { useToast } from '@/components/ui/useToast'
 import { useUsuario } from '@/features/auth/useAuth'
 import { useUsuariosPorRol } from '@/features/usuarios/api'
+import type { Rol } from '@/features/usuarios/types'
 import { ApiError, getErrorMessage } from '@/lib/api/client'
 import { useZonasActivas } from '@/features/zonas/api'
 import { inicioMes, toISODate } from '@/lib/format'
@@ -21,11 +22,12 @@ import {
   type ReporteQuery,
 } from './api'
 
-const descripcionPorRol = {
+/** El proveedor no tiene reportes: ve lo suyo en Mis ventas. */
+const descripcionPorRol: Partial<Record<Rol, string>> = {
   VENDEDOR: 'Tus pedidos del período, con el delivery descontado: lo que tenés que rendir, con costo y ganancia.',
   REPARTIDOR: 'Tus pedidos del período.',
   ADMIN: 'Pedidos del período. Podés filtrar por estado, zona, vendedor o delivery.',
-} as const
+}
 
 /** CU-05/16: reporte en PDF o Excel por rango de fechas (hora de Paraguay), estados y zona. */
 export function ReportesPage() {

@@ -3,8 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/Button'
 import { Badge, Card, CardSection, EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
 import { cn } from '@/components/ui/cn'
-import { ConfirmDialog, Dialog } from '@/components/ui/Dialog'
-import { Field, Input } from '@/components/ui/Field'
+import { ConfirmDialog } from '@/components/ui/Dialog'
 import { Icon } from '@/components/ui/Icon'
 import { Pagination } from '@/components/ui/Pagination'
 import { PageLoader } from '@/components/ui/Spinner'
@@ -15,8 +14,9 @@ import { codigoPedido } from '@/features/pedidos/numero'
 import type { Pedido } from '@/features/pedidos/types'
 import { useUsuariosPorRol } from '@/features/usuarios/api'
 import { getErrorMessage } from '@/lib/api/client'
-import { formatFecha, formatFechaHora, formatGs, toISODate } from '@/lib/format'
-import { useLiquidacion, usePedidosPorRendir, usePedidosSaldo, useSaldos, type LiquidacionBody, type SaldoVendedor } from './api'
+import { formatFecha, formatFechaHora, formatGs } from '@/lib/format'
+import { useLiquidacion, usePedidosPorRendir, usePedidosSaldo, useSaldos, type SaldoVendedor } from './api'
+import { LiquidarDialog } from './LiquidarDialog'
 import { agruparPorPago, despuesDelCorte, pedidosDelSaldo, plural, saldoPedido, sentidoSaldo, type Pago } from './saldo'
 import { SaldoMonto } from './SaldoMonto'
 
@@ -112,6 +112,7 @@ export function SaldoVendedorPage({ vendedorId, quien, volver }: Props) {
 
 function ResumenSaldo({ fila, hasta, quien, nombre, vendedorId }: { fila?: SaldoVendedor; hasta?: string; quien: Quien; nombre?: string; vendedorId: string }) {
   const [pagando, setPagando] = useState(false)
+  const liquidacion = useLiquidacion()
   const saldo = fila?.saldo ?? 0
   const pendiente = hasta !== undefined
   return (
@@ -153,6 +154,7 @@ function ResumenSaldo({ fila, hasta, quien, nombre, vendedorId }: { fila?: Saldo
           titulo={`¿Saldaste las cuentas con ${nombre ?? fila.nombre}?`}
           descripcion={`${saldo === 0 ? 'Saldo en cero' : `${sentidoSaldo(saldo, 'admin')} ${formatGs(Math.abs(saldo))}`} por ${pedidosDelSaldo(fila)} hasta el ${formatFechaHora(hasta)}. Se marcan como pagados.`}
           body={{ vendedorId, hasta, liquidado: true }}
+          liquidacion={liquidacion}
           onClose={() => setPagando(false)}
         />
       )}
@@ -169,53 +171,10 @@ function Fila({ label, valor, fuerte }: { label: string; valor: string; fuerte?:
   )
 }
 
-/** Confirma el pago con la fecha en que se hizo (por defecto hoy, y entonces la pone el servidor). */
-function LiquidarDialog({ titulo, descripcion, body, onClose }: { titulo: string; descripcion: string; body: LiquidacionBody; onClose: () => void }) {
-  const toast = useToast()
-  const liquidacion = useLiquidacion()
-  const hoy = toISODate()
-  const [fecha, setFecha] = useState(hoy)
-  const fechaInvalida = !fecha || fecha > hoy
-  return (
-    <Dialog
-      open
-      title={titulo}
-      description={descripcion}
-      onClose={() => !liquidacion.isPending && onClose()}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={liquidacion.isPending}>
-            Volver
-          </Button>
-          <Button
-            loading={liquidacion.isPending}
-            disabled={fechaInvalida}
-            onClick={() =>
-              liquidacion.mutate(fecha === hoy ? body : { ...body, fecha }, {
-                onSuccess: ({ actualizados }) =>
-                  actualizados > 0
-                    ? toast.success(`${plural(actualizados, 'pedido marcado', 'pedidos marcados')} como pagado.`)
-                    : toast.info('No había pedidos para marcar: ya estaban pagados.'),
-                onError: (error) => toast.error(getErrorMessage(error)),
-                onSettled: onClose,
-              })
-            }
-          >
-            Marcar como pagado
-          </Button>
-        </>
-      }
-    >
-      <Field label="Fecha del pago" error={fecha > hoy ? 'No puede ser una fecha futura' : !fecha ? 'Elegí una fecha' : undefined} className="max-w-56">
-        {(a11y) => <Input {...a11y} type="date" max={hoy} value={fecha} onChange={(event) => setFecha(event.target.value)} />}
-      </Field>
-    </Dialog>
-  )
-}
-
 function Pendientes({ pedidos, hasta, quien }: { pedidos: Pedido[]; hasta: string; quien: Quien }) {
   const [seleccion, setSeleccion] = useState<Set<string>>(() => new Set())
   const [pagando, setPagando] = useState(false)
+  const liquidacion = useLiquidacion()
   const elegidos = pedidos.filter((pedido) => seleccion.has(pedido._id))
   const saldoElegidos = elegidos.reduce((total, pedido) => total + saldoPedido(pedido), 0)
 
@@ -265,6 +224,7 @@ function Pendientes({ pedidos, hasta, quien }: { pedidos: Pedido[]; hasta: strin
           titulo={`¿Marcar ${plural(elegidos.length, 'pedido', 'pedidos')} como pagado${elegidos.length === 1 ? '' : 's'}?`}
           descripcion={`${saldoElegidos === 0 ? 'Saldo en cero' : `${sentidoSaldo(saldoElegidos, 'admin')} ${formatGs(Math.abs(saldoElegidos))}`} por ${elegidos.map((pedido) => codigoPedido(pedido)).join(', ')}.`}
           body={{ ids: elegidos.map((pedido) => pedido._id), liquidado: true }}
+          liquidacion={liquidacion}
           onClose={() => {
             setPagando(false)
             setSeleccion(new Set())

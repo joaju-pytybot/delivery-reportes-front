@@ -11,6 +11,7 @@ import { cobraEnvioAparte } from '../cobro'
 import { accionesDisponibles } from '../permisos'
 import { PedidoForm } from '../components/PedidoForm'
 import { pedidoToForm, toUpdatePayload } from '../form'
+import { pagosProveedores } from '../cambioEstado'
 import { avisosEdicion } from '../edicion'
 import { etiquetaEstado } from '../types'
 
@@ -91,6 +92,7 @@ export function EditarPedidoPage({ basePath = '/pedidos' }: { basePath?: string 
           // CU-26: si el cambio tocó la plata, el backend reabre la rendición o el pago al vendedor.
           if (pedido.rendidoAt && !actualizado.rendidoAt) toast.info('La rendición del delivery volvió a quedar pendiente.')
           if (pedido.liquidadoAt && !actualizado.liquidadoAt) toast.info('El pago al vendedor volvió a quedar pendiente.')
+          if (pagosProveedores(actualizado).length < pagosProveedores(pedido).length) toast.info('El pago a un proveedor volvió a quedar pendiente.')
           navigate(`${basePath}/${id}`, { replace: true })
         }}
       />

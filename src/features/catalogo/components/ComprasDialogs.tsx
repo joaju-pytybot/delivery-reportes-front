@@ -125,7 +125,7 @@ export function ComprarDialog({ producto, variante, onClose }: { producto: Produ
     <FormDialog
       formId="registrar-compra"
       title={`${consignacion ? 'Sumar stock' : 'Registrar compra'} de ${nombreDe(producto, variante)}`}
-      description={consignacion ? 'Es mercadería del proveedor: no cuenta como compra de la empresa.' : 'Las unidades se suman al stock y lo pagado, a la inversión.'}
+      description={consignacion ? 'Son unidades del proveedor que entran al depósito de la empresa para venderse.' : 'Las unidades se suman al stock y lo pagado, a la inversión.'}
       submitLabel={consignacion ? 'Sumar stock' : 'Registrar compra'}
       pending={comprar.isPending}
       disabled={!lista || Boolean(errorFecha)}
@@ -163,7 +163,7 @@ export function ComprarDialog({ producto, variante, onClose }: { producto: Produ
 }
 
 const hintsConsignacion: Record<MotivoBaja, string> = {
-  PERDIDA: 'Se rompió, se perdió o el proveedor la retiró.',
+  PERDIDA: 'Se rompió, se perdió o se retiró del depósito.',
   CORRECCION: 'Se cargaron unidades de más.',
 }
 

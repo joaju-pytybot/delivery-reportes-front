@@ -13,7 +13,7 @@ import { authApi } from './api'
 
 // La contraseña no tiene reglas en el front: las aplica el backend (hoy, 12 a 128 caracteres).
 const schema = z.object({
-  rol: z.enum(['VENDEDOR', 'REPARTIDOR'], { error: 'Elegí un tipo de usuario' }),
+  rol: z.enum(['VENDEDOR', 'PROVEEDOR', 'REPARTIDOR'], { error: 'Elegí un tipo de usuario' }),
   nombre: z.string().trim().min(1, 'Ingresá tu nombre').max(150, 'Máximo 150 caracteres'),
   correo: z.string().trim().min(1, 'Ingresá tu correo').max(254).pipe(z.email('Correo inválido')),
   contacto: z.string().trim().max(150, 'Máximo 150 caracteres'),
@@ -23,6 +23,7 @@ type Values = z.input<typeof schema>
 
 const tipos = [
   { value: 'VENDEDOR', titulo: 'Vendedor', detalle: 'Cargo pedidos y descargo mis reportes', icon: 'box' },
+  { value: 'PROVEEDOR', titulo: 'Proveedor', detalle: 'Cargo mis productos para que los vendan otros', icon: 'store' },
   { value: 'REPARTIDOR', titulo: 'Delivery', detalle: 'Tomo pedidos y los entrego', icon: 'truck' },
 ] as const
 
@@ -68,14 +69,14 @@ export function RegisterPage() {
           render={({ field, fieldState }) => (
             <fieldset className="space-y-1.5">
               <legend className="mb-1.5 text-sm font-semibold">Tipo de usuario</legend>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-2">
                 {tipos.map((tipo) => {
                   const selected = field.value === tipo.value
                   return (
                     <label
                       key={tipo.value}
                       className={cn(
-                        'relative flex cursor-pointer flex-col gap-2 rounded-2xl border-2 p-4 transition-colors',
+                        'relative flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-3 transition-colors',
                         'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-azul',
                         selected ? 'border-azul bg-celeste-50' : 'border-linea bg-white hover:border-celeste',
                       )}
@@ -89,11 +90,13 @@ export function RegisterPage() {
                         onBlur={field.onBlur}
                         className="sr-only"
                       />
-                      <span className={cn('grid size-10 place-items-center rounded-xl', selected ? 'bg-azul text-white' : 'bg-crema text-cafe')}>
+                      <span className={cn('grid size-10 shrink-0 place-items-center rounded-xl', selected ? 'bg-azul text-white' : 'bg-crema text-cafe')}>
                         <Icon name={tipo.icon} />
                       </span>
-                      <span className="font-bold text-tinta">{tipo.titulo}</span>
-                      <span className="text-xs leading-snug text-gris">{tipo.detalle}</span>
+                      <span>
+                        <span className="block font-bold text-tinta">{tipo.titulo}</span>
+                        <span className="block text-xs leading-snug text-gris">{tipo.detalle}</span>
+                      </span>
                     </label>
                   )
                 })}

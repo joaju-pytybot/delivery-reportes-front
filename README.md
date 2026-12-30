@@ -102,7 +102,8 @@ src/
   features/
     auth/         sesión (localStorage + logout al vencer el JWT), login, registro, guards
     pedidos/      tipos, API + hooks de Query, formulario, listado, detalle, acciones, asignación
-    catalogo/     catálogo de la empresa (y selector del formulario de pedido)
+    catalogo/     catálogo de la empresa y de los proveedores (y selector del formulario de pedido)
+    proveedores/  ventas y saldo de cada proveedor (los ve él y el admin)
     entregas/     vista mobile-first del delivery
     reportes/     descarga del reporte mensual (PDF o Excel)
     estadisticas/ pedidos y entregados por día, semana o mes (admin, y el vendedor los suyos)
@@ -126,9 +127,11 @@ src/
   fijado en el pedido al crearlo (`costoFulfillment`; ausente en los viejos = no paga) y se descuenta de su ganancia y su saldo, no de "a rendir".
 - **Saldo y rendición (CU-23):** lo entregado desde el 01/01/2027 entra en el saldo del vendedor cuando el delivery rinde lo que cobró; mientras tanto se
   muestra aparte (`porRendir`) y no se puede pagar. La regla la aplica la API: `esperaRendicion` en `features/saldos/saldo.ts` solo la explica en pantalla.
-- **Proveedores (CU-32):** es un permiso del vendedor (`puedeCargarProductos`), no un rol: el admin lo da en Usuarios → Editar. Carga con su precio en
-  Catálogo → pestaña "Mis productos" y el producto no se vende hasta que el admin pone el precio a vendedores (`precioProveedor: null` mientras tanto). Si el proveedor sube
-  su precio o reactiva un archivado, vuelve a esperar. Su stock está en consignación: no es una compra de la empresa. `proveedorId: null` es la empresa.
+- **Proveedores (CU-32):** es un rol propio (`PROVEEDOR`) que se elige al registrarse; el admin aprueba la cuenta, no cada producto. Usa las mismas pantallas
+  del catálogo que el admin (`features/catalogo`, prop `propio`), pero solo con lo suyo: pone el precio a vendedores, carga el stock y, si quiere, su costo, que solo ven él y
+  el admin. Lo que archiva un admin solo lo reactiva un admin (`archivadoPorAdmin`). `proveedorId: null` es la empresa, que sigue teniendo productos propios con margen.
+  Por cada pedido con productos suyos se le debe lo que valen menos **un** fulfillment (aparte del que paga el vendedor), sin importar las unidades; entra a su saldo
+  con la misma regla que el del vendedor. `features/proveedores` muestra sus ventas y su saldo, al proveedor y al admin; nunca le llegan datos del cliente ni del vendedor.
 - **Posibles duplicados (CU-33):** `/admin/pedidos/duplicados`, a la que se llega por el aviso de Pedidos. Muestra juntos los pedidos sin entregar del
   mismo teléfono y producto; el admin se queda con uno (los otros se cancelan) o los marca como compras distintas.
   Si el cliente ya pidió el producto a otro vendedor, el pedido que carga un vendedor queda "En revisión" (`enRevision`), sin

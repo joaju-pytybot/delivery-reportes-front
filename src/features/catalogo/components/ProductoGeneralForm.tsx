@@ -2,9 +2,11 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useState, type ReactNode } from 'react'
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { Button } from '@/components/ui/Button'
+import { cn } from '@/components/ui/cn'
 import { Field, FormError, Input, Textarea } from '@/components/ui/Field'
 import { Icon } from '@/components/ui/Icon'
 import { MoneyInput } from '@/components/ui/MoneyInput'
+import { useUsuario } from '@/features/auth/useAuth'
 import { ApiError } from '@/lib/api/client'
 import { applyApiErrors } from '@/lib/api/errors'
 import { formatGs } from '@/lib/format'
@@ -12,10 +14,11 @@ import {
   CAMPOS_PRODUCTO_GENERAL,
   enConsignacion,
   gananciaVendedor,
-  margenEmpresa,
+  margenUnidad,
   productoGeneralDefaults,
   productoGeneralSchema,
-  productoPropioSchema,
+  productoProveedorSchema,
+  quedaAlProveedor,
   type ProductoGeneralValues,
 } from '../form'
 import { MAX_VARIANTES, type ProductoGeneral } from '../types'
@@ -25,7 +28,7 @@ interface Props {
   producto?: ProductoGeneral
   /** Con compras registradas, el precio de compra sale de ellas (CU-27). */
   precioCompraFijo?: boolean
-  /** Lo carga un proveedor (CU-32): pone su precio, no el precio a vendedores. */
+  /** Lo carga o edita un proveedor (CU-32): su precio es el que pagan los vendedores, y su costo es opcional. */
   propio?: boolean
   formId: string
   onSubmit: (values: ProductoGeneralValues) => Promise<unknown>
@@ -41,18 +44,20 @@ const precioCampos = [
 
 /** El admin, en un producto de un proveedor. */
 const precioCamposConsignacion = [
-  { name: 'precioCompra', label: 'Precio del proveedor', hint: 'Lo que cobra el proveedor por cada unidad vendida.' },
-  precioCampos[1],
+  { name: 'precioProveedor', label: 'Precio a vendedores', hint: 'Lo que cobra el proveedor por cada unidad vendida.' },
   precioCampos[2],
+  { name: 'precioCompra', label: 'Costo del proveedor', hint: 'Lo que le cuesta a él. Los vendedores no lo ven.', optional: true },
 ] as const
 
 const precioCamposPropios = [
-  { name: 'precioCompra', label: 'Tu precio', hint: 'Lo que le cobrás a la empresa por unidad.' },
-  { name: 'precioSugerido', label: 'Precio sugerido', hint: 'Referencia de venta al cliente final.' },
+  { name: 'precioProveedor', label: 'Tu precio', hint: 'Lo que te paga el vendedor por unidad.' },
+  { name: 'precioSugerido', label: 'Precio sugerido', hint: 'Referencia de venta al cliente; el vendedor puede cobrar otro.' },
+  { name: 'precioCompra', label: 'Tu costo', hint: 'Para ver tu ganancia. Los vendedores no lo ven.', optional: true },
 ] as const
 
 /** CU-19 y CU-32: alta y edición de un producto del catálogo general (ADMIN o el proveedor que lo carga). */
 export function ProductoGeneralForm({ producto, precioCompraFijo, propio = false, formId, onSubmit, footer }: Props) {
+  const deProveedor = propio || (producto !== undefined && enConsignacion(producto))
   const [formError, setFormError] = useState<string | null>(null)
   const {
     register,
@@ -60,18 +65,16 @@ export function ProductoGeneralForm({ producto, precioCompraFijo, propio = false
     handleSubmit,
     setError,
     formState: { errors, isSubmitting },
-  } = useForm<ProductoGeneralValues>({ resolver: zodResolver(propio ? productoPropioSchema : productoGeneralSchema), defaultValues: productoGeneralDefaults(producto) })
+  } = useForm<ProductoGeneralValues>({ resolver: zodResolver(deProveedor ? productoProveedorSchema : productoGeneralSchema), defaultValues: productoGeneralDefaults(producto) })
   const variantes = useFieldArray({ control, name: 'variantes' })
   const [conVariantes, precioCompra, precioProveedor, precioSugerido, stock, stockVariantes] = useWatch({
     control,
     name: ['conVariantes', 'precioCompra', 'precioProveedor', 'precioSugerido', 'stock', 'variantes'],
   })
-  const margen = Number.isFinite(precioProveedor) && Number.isFinite(precioCompra) ? margenEmpresa({ precioProveedor, precioCompra }) : null
-  const ganancia = Number.isFinite(precioProveedor) && Number.isFinite(precioSugerido) ? gananciaVendedor({ precioProveedor, precioSugerido }) : null
 
   // El stock con el que se crea es la primera compra.
   const unidadesIniciales = conVariantes ? stockVariantes.reduce((total, variante) => total + (variante.stock || 0), 0) : stock || 0
-  const inversionInicial = !propio && !producto && unidadesIniciales > 0 && Number.isFinite(precioCompra) ? unidadesIniciales * precioCompra : null
+  const inversionInicial = !deProveedor && !producto && unidadesIniciales > 0 && Number.isFinite(precioCompra) ? unidadesIniciales * precioCompra : null
 
   const submit = handleSubmit(async (values) => {
     setFormError(null)
@@ -98,8 +101,8 @@ export function ProductoGeneralForm({ producto, precioCompraFijo, propio = false
 
       <fieldset className="space-y-3">
         <legend className="mb-2 text-sm font-semibold text-tinta">Precios</legend>
-        <div className={propio ? 'grid gap-4 sm:grid-cols-2' : 'grid gap-4 sm:grid-cols-3'}>
-          {(propio ? precioCamposPropios : producto && enConsignacion(producto) ? precioCamposConsignacion : precioCampos).map(({ name, label, hint }) => {
+        <div className="grid gap-4 sm:grid-cols-3">
+          {(propio ? precioCamposPropios : deProveedor ? precioCamposConsignacion : precioCampos).map(({ name, label, hint, ...campo }) => {
             const fijo = name === 'precioCompra' && precioCompraFijo
             return (
               <Controller
@@ -107,7 +110,7 @@ export function ProductoGeneralForm({ producto, precioCompraFijo, propio = false
                 control={control}
                 name={name}
                 render={({ field, fieldState }) => (
-                  <Field label={label} hint={fijo ? 'Sale de las compras: se corrige en el historial.' : hint} error={fieldState.error?.message}>
+                  <Field label={label} optional={'optional' in campo} hint={fijo ? 'Sale de las compras: se corrige en el historial.' : hint} error={fieldState.error?.message}>
                     {(a11y) => <MoneyInput {...a11y} ref={field.ref} name={field.name} value={field.value} onChange={field.onChange} onBlur={field.onBlur} disabled={fijo} />}
                   </Field>
                 )}
@@ -115,22 +118,7 @@ export function ProductoGeneralForm({ producto, precioCompraFijo, propio = false
             )
           })}
         </div>
-        {!propio && (margen !== null || ganancia !== null) && (
-          <p className="tabular rounded-xl bg-crema/60 px-3 py-2 text-sm text-gris">
-            {margen !== null && (
-              <>
-                La empresa gana <strong className={margen < 0 ? 'text-peligro' : 'text-exito'}>{formatGs(margen)}</strong> por unidad
-              </>
-            )}
-            {margen !== null && ganancia !== null && ' · '}
-            {ganancia !== null && (
-              <>
-                el vendedor, <strong className={ganancia < 0 ? 'text-peligro' : 'text-exito'}>{formatGs(ganancia)}</strong> si vende al sugerido
-              </>
-            )}
-            .
-          </p>
-        )}
+        <ResumenPrecios precios={{ precioCompra, precioProveedor, precioSugerido }} propio={propio} deProveedor={deProveedor} />
       </fieldset>
 
       {!producto && (
@@ -199,7 +187,7 @@ export function ProductoGeneralForm({ producto, precioCompraFijo, propio = false
               </Button>
             </div>
           ) : (
-            <Field label="Stock inicial" hint={propio ? 'Unidades disponibles para vender.' : 'Unidades disponibles. Después cambia con las compras y las ventas.'} error={errors.stock?.message} className="max-w-48">
+            <Field label="Stock inicial" hint={propio ? 'Unidades que dejás en el depósito de la empresa para vender.' : 'Unidades disponibles. Después cambia con las compras y las ventas.'} error={errors.stock?.message} className="max-w-48">
               {(a11y) => <Input {...a11y} type="number" inputMode="numeric" min={0} step={1} className="tabular text-right" {...register('stock', { valueAsNumber: true })} />}
             </Field>
           )}
@@ -214,4 +202,61 @@ export function ProductoGeneralForm({ producto, precioCompraFijo, propio = false
       {footer?.({ isSubmitting })}
     </form>
   )
+}
+
+type Precios = Pick<ProductoGeneralValues, 'precioCompra' | 'precioProveedor' | 'precioSugerido'>
+
+/** Cuánto le queda a cada uno con esos precios, mientras se cargan. */
+function ResumenPrecios({ precios, propio, deProveedor }: { precios: Precios; propio: boolean; deProveedor: boolean }) {
+  const fulfillment = useUsuario().costoFulfillment ?? 0
+  const { precioCompra, precioProveedor, precioSugerido } = precios
+  if (!Number.isFinite(precioProveedor)) return null
+  const margen = !deProveedor && Number.isFinite(precioCompra) ? margenUnidad(precios) : null
+  const ganancia = Number.isFinite(precioSugerido) ? gananciaVendedor(precios) : null
+  const delVendedor = ganancia !== null && (
+    <>
+      El vendedor gana <Importe valor={ganancia} /> por unidad si vende al sugerido.
+    </>
+  )
+  if (propio) {
+    const { queda, ganancia: tuya } = quedaAlProveedor(precios, fulfillment)
+    return (
+      <div className={cn('tabular space-y-1 rounded-xl px-3 py-2 text-sm', queda < 0 ? 'bg-peligro-50 text-tinta' : 'bg-crema/60 text-gris')}>
+        {queda < 0 ? (
+          <p role="alert">
+            <strong className="text-peligro">Tu precio no cubre el fulfillment.</strong> Por un pedido con una sola unidad le deberías {formatGs(-queda)} a la empresa, que te cobra {formatGs(fulfillment)} por
+            pedido.
+          </p>
+        ) : (
+          <p>
+            Por un pedido con una unidad te quedan <Importe valor={queda} />
+            {fulfillment > 0 && <>: tu precio menos {formatGs(fulfillment)} de fulfillment, que se cobra una sola vez por pedido</>}.
+            {tuya !== null && (
+              <>
+                {' '}
+                Descontando tu costo, {tuya < 0 ? 'perdés' : 'ganás'} <strong className={tuya < 0 ? 'text-peligro' : 'text-exito'}>{formatGs(Math.abs(tuya))}</strong>.
+              </>
+            )}
+          </p>
+        )}
+        {delVendedor && <p>{delVendedor}</p>}
+      </div>
+    )
+  }
+  if (margen === null && !delVendedor && !deProveedor) return null
+  return (
+    <p className="tabular rounded-xl bg-crema/60 px-3 py-2 text-sm text-gris">
+      {deProveedor && 'Ese precio es todo del proveedor: la empresa le cobra el fulfillment de cada pedido. '}
+      {margen !== null && (
+        <>
+          La empresa gana <Importe valor={margen} /> por unidad.{' '}
+        </>
+      )}
+      {delVendedor}
+    </p>
+  )
+}
+
+function Importe({ valor }: { valor: number }) {
+  return <strong className={valor < 0 ? 'text-peligro' : 'text-exito'}>{formatGs(valor)}</strong>
 }

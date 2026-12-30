@@ -11,7 +11,7 @@ export interface RegisterInput {
   nombre: string
   correo: string
   password: string
-  rol: 'VENDEDOR' | 'REPARTIDOR'
+  rol: 'VENDEDOR' | 'PROVEEDOR' | 'REPARTIDOR'
   contacto?: string
 }
 

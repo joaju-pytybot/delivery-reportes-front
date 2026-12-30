@@ -10,6 +10,7 @@ import { fechaAsignacion, type Pedido, type Ubicacion } from '../types'
 import { enlaceMapa, textoUbicacion } from '../ubicacion'
 import { EstadoBadge } from './EstadoBadge'
 import { HistorialCambios } from './HistorialCambios'
+import { PartesProveedores } from './PartesProveedores'
 import { MotivoCancelacion } from './MotivoCancelacion'
 
 /** Abre la ubicación: el link de Maps tal cual, o una búsqueda por coordenadas/dirección. */
@@ -124,7 +125,9 @@ export function PedidoDetalle({
                     <span className="tabular block text-xs whitespace-nowrap text-gris">Costo {formatGs(producto.cantidad * producto.costoUnitario)}</span>
                   )}
                   {esAdmin && producto.costoCompraUnitario !== undefined && (
-                    <span className="tabular block text-xs whitespace-nowrap text-gris">Compra {formatGs(producto.cantidad * producto.costoCompraUnitario)}</span>
+                    <span className="tabular block text-xs whitespace-nowrap text-gris">
+                      {producto.proveedorId ? 'Costo del proveedor' : 'Compra'} {formatGs(producto.cantidad * producto.costoCompraUnitario)}
+                    </span>
                   )}
                 </span>
               </li>
@@ -176,6 +179,8 @@ export function PedidoDetalle({
         </CardSection>
 
         {acciones && <div className="space-y-2">{acciones}</div>}
+
+        {esAdmin && pedido.proveedores?.length ? <PartesProveedores pedido={pedido} partes={pedido.proveedores} /> : null}
 
         <CardSection title="Seguimiento">
           <ol className="space-y-3 text-sm">
@@ -284,20 +289,23 @@ function Hito({ label, valor, hecho, cancelado }: { label: string; valor: string
 }
 
 /**
- * Solo ADMIN: lo que gana la empresa con las líneas del catálogo general, fijado al vender, más el
- * fulfillment (CU-31). Los productos dan "—" si ninguno tiene precio de compra (pedidos viejos o sin
- * catálogo); pueden dar pérdida.
+ * Solo ADMIN: lo que gana la empresa con sus productos, fijado al vender, más el fulfillment que le cobra al
+ * vendedor (CU-31) y a cada proveedor (CU-32). Los productos dan "—" si ninguno tiene precio de compra (pedidos
+ * viejos o sin catálogo); pueden dar pérdida.
  */
 function GananciaEmpresa({ pedido }: { pedido: Pedido }) {
   const productos = pedido.gananciaEmpresa ?? null
   const fulfillment = pedido.costoFulfillment ?? 0
-  const total = productos === null && !fulfillment ? null : (productos ?? 0) + fulfillment
+  // Si el pedido no se entregó, al proveedor no se le cobra (ver PartesProveedores).
+  const deProveedores = pedido.estado === 'CANCELADO' ? 0 : (pedido.proveedores ?? []).reduce((suma, parte) => suma + parte.fulfillment, 0)
+  const total = productos === null && !fulfillment && !deProveedores ? null : (productos ?? 0) + fulfillment + deProveedores
   return (
     <div className="space-y-2.5 border-t border-dashed border-linea pt-2.5">
-      {fulfillment > 0 && (
+      {fulfillment + deProveedores > 0 && (
         <>
           <Fila label="Margen de los productos" valor={productos === null ? '—' : formatGs(productos)} />
-          <Fila label="Fulfillment cobrado" valor={formatGs(fulfillment)} />
+          <Fila label={deProveedores ? 'Fulfillment del vendedor' : 'Fulfillment cobrado'} valor={formatGs(fulfillment)} />
+          {deProveedores > 0 && <Fila label="Fulfillment de proveedores" valor={formatGs(deProveedores)} />}
         </>
       )}
       <div className="flex justify-between gap-3">

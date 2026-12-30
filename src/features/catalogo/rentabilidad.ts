@@ -13,7 +13,7 @@ export const TIPO_MOVIMIENTO: Record<TipoMovimiento, string> = {
  * costo descontado: así, al vender todo, lo que queda a favor es la ganancia total.
  */
 export function recuperacion(
-  { inversion, entregado }: Pick<Rentabilidad, 'inversion'> & { entregado: Pick<Rentabilidad['entregado'], 'ingresos'> },
+  { inversion, entregado }: { inversion: number; entregado: Pick<Rentabilidad['entregado'], 'ingresos'> },
   { precioProveedor }: Pick<ProductoGeneral, 'precioProveedor'>,
 ) {
   const falta = Math.max(inversion - entregado.ingresos, 0)

@@ -124,7 +124,7 @@ export function useEditarVariante(id: string) {
   })
 }
 
-/** CU-27 (solo ADMIN). */
+/** CU-27 (ADMIN o el proveedor dueño). */
 export function useRentabilidad(id: string, enabled = true) {
   return useQuery({ queryKey: catalogoKeys.rentabilidad(id), queryFn: () => catalogoApi.rentabilidad(id), enabled })
 }

@@ -55,7 +55,7 @@ export interface Producto {
   varianteId?: string
   /** Proveedor de la línea del catálogo general; no llega al delivery. */
   proveedorId?: string | null
-  /** Solo ADMIN: lo que le costó a la empresa, fijado al momento de la venta. */
+  /** Solo ADMIN: lo que le costó a la empresa (o al proveedor, si lo dijo), fijado al momento de la venta. */
   costoCompraUnitario?: number
 }
 
@@ -106,6 +106,8 @@ export interface CambioPedido {
   rendicionDeshecha?: CierreDeshecho
   liquidacionDeshecha?: CierreDeshecho
   pagoDeliveryDeshecho?: CierreDeshecho
+  /** CU-32: los pagos a proveedores que el cambio deshizo. */
+  pagosProveedorDeshechos?: Array<CierreDeshecho & { proveedorId: string }>
 }
 
 /** Quién dejó el pedido asignado mientras sigue INICIADO (CU-12/13). */
@@ -126,6 +128,17 @@ export function fechaAsignacion({ repartidorId, historialAsignaciones = [] }: Pi
   if (!repartidorId) return undefined
   const anterior = historialAsignaciones.findLastIndex((asignacion) => asignacion.repartidorId !== repartidorId)
   return historialAsignaciones[anterior + 1]?.at
+}
+
+/** CU-32: lo que le corresponde a un proveedor por sus productos en el pedido, y si ya se le pagó. */
+export interface ParteProveedor {
+  proveedorId: string
+  /** Σ cantidad × costoUnitario de sus líneas. */
+  monto: number
+  /** Lo que le cobra la empresa por el pedido, aparte de lo que paga el vendedor. */
+  fulfillment: number
+  liquidadoAt?: string | null
+  liquidadoPor?: string | null
 }
 
 export interface Pedido {
@@ -165,8 +178,10 @@ export interface Pedido {
   totalCostoCatalogo?: number
   /** CU-31: lo que la empresa le cobra al vendedor por el pedido, fijado al crearlo. Ausente en los anteriores (no pagan) y para el delivery. */
   costoFulfillment?: number
-  /** Solo ADMIN: Σ cantidad × (costoUnitario − costoCompraUnitario) del catálogo general; null sin precio de compra. Puede ser negativa. */
+  /** Solo ADMIN: Σ cantidad × (costoUnitario − costoCompraUnitario) de los productos propios de la empresa; null sin precio de compra. Puede ser negativa. */
   gananciaEmpresa?: number | null
+  /** CU-32, solo ADMIN: una parte por cada proveedor con productos en el pedido. Vacío o ausente si no hay. */
+  proveedores?: ParteProveedor[]
   /** El cliente le pagó todo al vendedor (CU-11): el delivery no cobra. */
   pagoDirectoVendedor?: boolean
   /** Pago mixto: lo que el cliente le transfirió al vendedor; el delivery cobra el resto (montoTotal). */

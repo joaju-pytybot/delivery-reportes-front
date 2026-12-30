@@ -17,6 +17,7 @@ export function useRangoURL() {
     setParams(
       (actuales) => {
         const nuevos = new URLSearchParams(actuales)
+        nuevos.delete('pagina')
         if (valor) nuevos.set(clave, valor)
         else nuevos.delete(clave)
         return nuevos

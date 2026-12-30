@@ -48,6 +48,10 @@ export function unidadesCatalogo(pedido: Pick<Pedido, 'productos'>) {
   return pedido.productos.reduce((total, producto) => total + (producto.catalogoId ? producto.cantidad : 0), 0)
 }
 
+/** CU-32: lo que ya se les pagó a los proveedores del pedido, con su fecha: "20/12/2026 (72.500 Gs)". */
+export const pagosProveedores = (pedido: Pick<Pedido, 'proveedores'>) =>
+  (pedido.proveedores ?? []).filter((parte) => parte.liquidadoAt).map((parte) => `${formatFecha(parte.liquidadoAt)} (${formatGs(parte.monto - parte.fulfillment)})`)
+
 /** "2026-12-20" → "20/12/2026", tomando el día en Paraguay (no en UTC). */
 const formatDia = (fecha: string) => formatFecha(inicioDiaISO(fecha))
 
@@ -67,6 +71,7 @@ export function consecuencias(pedido: Pedido, estado: Destino, fecha?: string): 
   if (pedido.estado === 'ENTREGADO' || pedido.noRecibidoAt) {
     if (pedido.rendidoAt) lista.push(`Se deshace la rendición del delivery del ${formatFecha(pedido.rendidoAt)} (${formatGs(pedido.montoTotal)}).`)
     if (pedido.liquidadoAt) lista.push(`Se deshace el pago al vendedor del ${formatFecha(pedido.liquidadoAt)} (saldo ${formatGs(saldoPedido(pedido))}).`)
+    lista.push(...pagosProveedores(pedido).map((pago) => `Se deshace el pago a un proveedor del ${pago}.`))
     if (pedido.pagoDeliveryAt && !siguePagandose) lista.push(`Se deshace el pago del envío al delivery del ${formatFecha(pedido.pagoDeliveryAt)} (${formatGs(pedido.pagoDelivery ?? 0)}).`)
     lista.push(
       pedido.noRecibidoAt
@@ -139,6 +144,9 @@ export function describirCambio(cambio: CambioPedido): { titulo: string; detalle
   }
   if (cambio.liquidacionDeshecha) {
     detalles.push(`Se deshizo el pago al vendedor del ${formatFecha(cambio.liquidacionDeshecha.at)} (saldo ${formatGs(cambio.liquidacionDeshecha.monto)}).`)
+  }
+  for (const pago of cambio.pagosProveedorDeshechos ?? []) {
+    detalles.push(`Se deshizo el pago a un proveedor del ${formatFecha(pago.at)} (${formatGs(pago.monto)}).`)
   }
   if (cambio.pagoDeliveryDeshecho) {
     detalles.push(`Se deshizo el pago del envío al delivery del ${formatFecha(cambio.pagoDeliveryDeshecho.at)} (${formatGs(cambio.pagoDeliveryDeshecho.monto)}).`)

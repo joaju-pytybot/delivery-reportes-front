@@ -12,7 +12,6 @@ export interface UsuarioInput {
   contacto?: string
   activo?: boolean
   tercerizado?: boolean
-  puedeCargarProductos?: boolean
   /** null vuelve al valor por defecto. */
   costoFulfillment?: number | null
 }
@@ -105,12 +104,13 @@ export function useGuardarUsuario() {
   return useMutation({
     mutationFn: ({ id, input }: { id?: string; input: Partial<UsuarioInput> }) =>
       id ? usuariosApi.update(id, input) : usuariosApi.create(input as UsuarioInput),
-    // Los resúmenes (clave 'pedidos') muestran datos del usuario: si el delivery es tercerizado, el fulfillment del vendedor.
+    // Los resúmenes muestran datos del usuario: si el delivery es tercerizado, el fulfillment del vendedor o del proveedor.
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: usuarioKeys.all }),
         queryClient.invalidateQueries({ queryKey: ['pedidos', 'resumen-deliverys'] }),
         queryClient.invalidateQueries({ queryKey: ['pedidos', 'resumen-vendedor'] }),
+        queryClient.invalidateQueries({ queryKey: ['saldos', 'proveedores'] }),
       ]),
   })
 }

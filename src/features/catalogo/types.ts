@@ -1,6 +1,6 @@
 /**
- * Catálogo general (CU-19/20/21): productos de la empresa que cualquier vendedor puede vender. Los
- * carga el admin y son los únicos que puede llevar un pedido.
+ * Catálogo general (CU-19/20/21): productos que cualquier vendedor puede vender. Los cargan el
+ * admin o un proveedor (CU-32) y son los únicos que puede llevar un pedido.
  */
 
 /** Variante con stock propio (talla, color…). Un producto sin variantes tiene una sola: "Único". */
@@ -31,9 +31,9 @@ export interface ProductoGeneral {
   proveedorNombre?: string | null
   nombre: string
   descripcion: string
-  /** Lo que le cuesta a la empresa. Solo llega al ADMIN y al proveedor que lo cargó; null en productos cargados antes de existir. */
+  /** Lo que le cuesta a quien lo cargó. Solo llega al ADMIN y al proveedor dueño; null si el proveedor no lo dijo o en productos cargados antes de existir. */
   precioCompra?: number | null
-  /** Lo que paga el vendedor por unidad (su costo). null: lo cargó un proveedor y espera que el admin lo ponga; no está a la venta. */
+  /** Lo que paga el vendedor por unidad (su costo). null en alguno viejo: no está a la venta hasta que se lo cargue. */
   precioProveedor: number | null
   /** Precio de venta sugerido al cliente; solo referencia. null en productos viejos. */
   precioSugerido: number | null
@@ -43,6 +43,8 @@ export interface ProductoGeneral {
   fotos: FotoProducto[]
   /** false = archivado: el vendedor no lo ve. */
   activo: boolean
+  /** De un proveedor: lo archivó un admin, así que él no lo puede reactivar. Solo llega al ADMIN y al dueño. */
+  archivadoPorAdmin?: boolean
   /** Suma del stock de las variantes activas. */
   stockTotal: number
   createdAt: string
@@ -53,9 +55,9 @@ export interface ProductoGeneral {
 export interface CrearProductoGeneral {
   nombre: string
   descripcion?: string
-  precioCompra: number
-  /** El proveedor no lo manda: lo pone el admin. */
-  precioProveedor?: number
+  /** Obligatorio en los de la empresa; el proveedor lo puede omitir. */
+  precioCompra?: number
+  precioProveedor: number
   precioSugerido: number
   variantes?: Array<{ nombre: string; stock: number }>
   stock?: number
@@ -64,7 +66,8 @@ export interface CrearProductoGeneral {
 /** Body de PATCH /catalogo/:id: variantes y stock tienen sus propios endpoints. */
 export type EditarProductoGeneral = Partial<Pick<ProductoGeneral, 'nombre' | 'descripcion' | 'activo'>> & {
   precioProveedor?: number
-  precioCompra?: number
+  /** null lo borra: solo en los de un proveedor. */
+  precioCompra?: number | null
   precioSugerido?: number
 }
 
@@ -72,12 +75,8 @@ export interface CatalogoFiltros {
   q?: string
   /** Id de quien lo cargó, o 'empresa'. */
   proveedorId?: string
-  /** Proveedor: los suyos, en cualquier estado. */
-  mios?: true
-  /** Solo tienen efecto para el ADMIN y con `mios`: el vendedor recibe siempre lo que está a la venta. */
+  /** Solo para el ADMIN y el PROVEEDOR (que recibe siempre los suyos): el vendedor recibe lo que está a la venta. */
   activo?: boolean
-  /** true: sin precio a vendedores todavía. */
-  pendiente?: boolean
   pagina?: number
   limite?: number
 }
@@ -110,16 +109,17 @@ export interface Movimiento {
   porNombre: string
 }
 
-/** GET /catalogo/:id/rentabilidad (solo ADMIN). Los ingresos son lo que pagan los vendedores por lo entregado. */
+/** GET /catalogo/:id/rentabilidad (ADMIN o el proveedor dueño). Los ingresos son lo que pagan los vendedores por lo entregado. */
 export interface Rentabilidad {
-  /** Producto de un proveedor (CU-32): la empresa no invierte y el resultado es su ganancia. No viene en APIs anteriores. */
+  /** Producto de un proveedor (CU-32): los números son de él, antes del fulfillment. No viene en APIs anteriores. */
   consignacion?: boolean
-  inversion: number
+  /** null: producto de un proveedor que no dijo cuánto le cuesta. */
+  inversion: number | null
   unidadesCompradas: number
   unidadesPerdidas: number
   entregado: { unidades: number; ingresos: number; ganancia: number; unidadesSinCosto: number }
   enCurso: { unidades: number; ingresos: number }
-  /** Ingresos − inversión: negativo es lo que falta recuperar. null hasta cargar la inversión inicial. */
+  /** Ingresos − inversión: negativo es lo que falta recuperar. null sin inversión que comparar. */
   resultado: number | null
   /** Con compras, el precio de compra sale de ellas y no se edita a mano. */
   conCompras: boolean

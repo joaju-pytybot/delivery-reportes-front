@@ -25,6 +25,11 @@ const navPorRol: Record<Rol, NavItem[]> = {
     // Última: en una tablet no entran todas, y a esta también se llega con el botón de Mis pedidos (en el celular, solo así).
     { to: '/estadisticas', label: 'Estadísticas', icon: 'chart', soloEscritorio: true },
   ],
+  PROVEEDOR: [
+    { to: '/proveedor/productos', label: 'Mis productos', icon: 'store' },
+    { to: '/proveedor/ventas', label: 'Mis ventas', icon: 'chart' },
+    { to: '/proveedor/saldo', label: 'Mi saldo', icon: 'wallet' },
+  ],
   REPARTIDOR: [
     { to: '/entregas', label: 'Entregas', icon: 'truck' },
     { to: '/reportes', label: 'Reportes', icon: 'file' },

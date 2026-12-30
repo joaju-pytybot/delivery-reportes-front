@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useEffect, useEffectEvent, useState } from 'react'
-import { useForm, useWatch } from 'react-hook-form'
+import { useForm } from 'react-hook-form'
 import { useSearchParams } from 'react-router'
 import { z } from 'zod'
 import { Button, ButtonLink } from '@/components/ui/Button'
@@ -13,7 +13,7 @@ import { PageLoader } from '@/components/ui/Spinner'
 import { useToast } from '@/components/ui/useToast'
 import { useUsuario } from '@/features/auth/useAuth'
 import { useDecidirCuenta, useGuardarUsuario, useUsuarios, type DecisionCuenta, type UsuarioFiltros, type UsuarioInput } from '@/features/usuarios/api'
-import { esProveedor, ROLES, rolLabels, type Rol, type Usuario } from '@/features/usuarios/types'
+import { ROLES, rolLabels, type Rol, type Usuario } from '@/features/usuarios/types'
 import { getErrorMessage } from '@/lib/api/client'
 import { applyApiErrors } from '@/lib/api/errors'
 import { formatFecha } from '@/lib/format'
@@ -22,7 +22,15 @@ import { useDebounced } from '@/lib/useDebounced'
 const rolBadge: Record<Rol, string> = {
   ADMIN: 'bg-azul text-white',
   VENDEDOR: 'bg-celeste-50 text-azul ring-1 ring-inset ring-celeste',
+  PROVEEDOR: 'bg-naranja-50 text-naranja-700 ring-1 ring-inset ring-naranja/25',
   REPARTIDOR: 'bg-cafe-50 text-cafe ring-1 ring-inset ring-cafe/25',
+}
+
+/** El detalle de cada rol; un administrador no tiene. */
+const rutaDetalle: Partial<Record<Rol, string>> = {
+  VENDEDOR: '/admin/usuarios',
+  PROVEEDOR: '/admin/usuarios/proveedores',
+  REPARTIDOR: '/admin/usuarios/deliverys',
 }
 
 /** Máximo que acepta la API en `q`. */
@@ -88,7 +96,7 @@ export function UsuariosPage() {
     <>
       <PageHeader
         title="Usuarios"
-        description="Vendedores, deliverys y administradores. Desactivar a alguien le corta el acceso al instante."
+        description="Vendedores, proveedores, deliverys y administradores. Desactivar a alguien le corta el acceso al instante."
         actions={
           <Button onClick={() => setEditando('nuevo')}>
             <Icon name="plus" className="size-4" /> Nuevo usuario
@@ -165,12 +173,11 @@ export function UsuariosPage() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge className={rolBadge[usuario.rol]}>{rolLabels[usuario.rol]}</Badge>
-                    {esProveedor(usuario) && <Badge className="bg-naranja-50 text-naranja-700">Proveedor</Badge>}
                     {cuenta === 'PENDIENTE' && <Badge className="bg-naranja-50 text-naranja-700">Esperando aprobación</Badge>}
                     {cuenta === 'RECHAZADA' && <Badge className="bg-peligro-50 text-peligro">Rechazado</Badge>}
                     {cuenta === 'ACEPTADA' && !usuario.activo && <Badge className="bg-apagado-50 text-apagado">Inactivo</Badge>}
-                    {usuario.rol !== 'ADMIN' && cuenta === 'ACEPTADA' && (
-                      <ButtonLink size="sm" variant="secondary" to={usuario.rol === 'REPARTIDOR' ? `/admin/usuarios/deliverys/${usuario._id}` : `/admin/usuarios/${usuario._id}`}>
+                    {rutaDetalle[usuario.rol] && cuenta === 'ACEPTADA' && (
+                      <ButtonLink size="sm" variant="secondary" to={`${rutaDetalle[usuario.rol]}/${usuario._id}`}>
                         Ver detalle<span className="sr-only"> de {usuario.nombre}</span>
                       </ButtonLink>
                     )}
@@ -234,7 +241,6 @@ function crearSchema(esNuevo: boolean) {
     contacto: z.string().trim().max(150, 'Máximo 150 caracteres'),
     rol: z.enum(ROLES),
     activo: z.boolean(),
-    puedeCargarProductos: z.boolean(),
     // Sin reglas en el front (las aplica el backend). En edición, vacío = no cambiar la contraseña.
     password: esNuevo ? z.string().min(1, 'Ingresá una contraseña') : z.string(),
   })
@@ -248,17 +254,15 @@ function UsuarioFormDialog({ usuario, soyYo, onClose }: { usuario: Usuario | nul
   const schema = crearSchema(!usuario)
   const {
     register,
-    control,
     handleSubmit,
     setError,
     formState: { errors, isSubmitting, dirtyFields },
   } = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: usuario
-      ? { nombre: usuario.nombre, correo: usuario.correo, contacto: usuario.contacto ?? '', rol: usuario.rol, activo: usuario.activo, puedeCargarProductos: usuario.puedeCargarProductos ?? false, password: '' }
-      : { nombre: '', correo: '', contacto: '', rol: 'VENDEDOR', activo: true, puedeCargarProductos: false, password: '' },
+      ? { nombre: usuario.nombre, correo: usuario.correo, contacto: usuario.contacto ?? '', rol: usuario.rol, activo: usuario.activo, password: '' }
+      : { nombre: '', correo: '', contacto: '', rol: 'VENDEDOR', activo: true, password: '' },
   })
-  const esVendedor = useWatch({ control, name: 'rol' }) === 'VENDEDOR'
 
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null)
@@ -271,12 +275,11 @@ function UsuarioFormDialog({ usuario, soyYo, onClose }: { usuario: Usuario | nul
       if (dirtyFields.contacto && values.contacto) input.contacto = values.contacto
       if (dirtyFields.rol) input.rol = values.rol
       if (dirtyFields.activo) input.activo = values.activo
-      if (dirtyFields.puedeCargarProductos && values.rol === 'VENDEDOR') input.puedeCargarProductos = values.puedeCargarProductos
       if (values.password) input.password = values.password
       if (Object.keys(input).length === 0) return onClose()
     } else {
-      const { contacto, puedeCargarProductos, ...rest } = values
-      input = { ...rest, ...(contacto ? { contacto } : {}), ...(rest.rol === 'VENDEDOR' && puedeCargarProductos ? { puedeCargarProductos } : {}) }
+      const { contacto, ...rest } = values
+      input = { ...rest, ...(contacto ? { contacto } : {}) }
     }
     try {
       await guardar.mutateAsync({ id: usuario?._id, input })
@@ -332,18 +335,6 @@ function UsuarioFormDialog({ usuario, soyYo, onClose }: { usuario: Usuario | nul
             </Select>
           )}
         </Field>
-        )}
-        {esVendedor && (
-          <Checkbox
-            className="items-start rounded-xl border border-linea p-3 has-checked:border-azul has-checked:bg-celeste-50"
-            label={
-              <>
-                <span className="block font-semibold">Puede cargar productos (proveedor)</span>
-                <span className="block text-xs text-gris">Suma sus productos al catálogo. Salen a la venta cuando un administrador les pone el precio a vendedores.</span>
-              </>
-            }
-            {...register('puedeCargarProductos')}
-          />
         )}
         <Field
           label={usuario ? 'Nueva contraseña' : 'Contraseña'}

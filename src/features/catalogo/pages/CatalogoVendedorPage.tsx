@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link } from 'react-router'
 import { ButtonLink } from '@/components/ui/Button'
 import { Badge, Card, EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
 import { Icon } from '@/components/ui/Icon'
@@ -7,62 +7,17 @@ import { cn } from '@/components/ui/cn'
 import { Field, Input } from '@/components/ui/Field'
 import { Pagination } from '@/components/ui/Pagination'
 import { PageLoader } from '@/components/ui/Spinner'
-import { Tabs } from '@/components/ui/Tabs'
-import { useUsuario } from '@/features/auth/useAuth'
-import { esProveedor } from '@/features/usuarios/types'
 import { getErrorMessage } from '@/lib/api/client'
 import { formatNumero } from '@/lib/format'
 import { useDebounced } from '@/lib/useDebounced'
 import { useCatalogo } from '../api'
 import { FiltroCreador } from '../components/FiltroCreador'
 import { FotoPortada } from '../components/FotoPortada'
-import { MisProductos } from '../components/MisProductos'
 import { creadorDe, formatPrecio } from '../form'
-import { BASE_PROPIOS } from '../rutas'
 import { VARIANTE_UNICA, type ProductoGeneral } from '../types'
 
-/** CU-21: el vendedor ve qué puede vender, a qué costo y con cuánto stock (nunca el precio de compra). El proveedor suma una pestaña con los suyos (CU-32). */
+/** CU-21: el vendedor ve qué puede vender, a qué costo y con cuánto stock (nunca el precio de compra). */
 export function CatalogoVendedorPage() {
-  const proveedor = esProveedor(useUsuario())
-  const [params, setParams] = useSearchParams()
-  const mios = proveedor && params.get('ver') === 'mios'
-
-  return (
-    <>
-      <PageHeader
-        title="Catálogo"
-        description={
-          mios
-            ? 'Los que cargaste vos. Salen a la venta cuando la empresa les pone el precio a vendedores.'
-            : 'Productos de la empresa que podés vender. Tu costo es lo que le pagás a la empresa; el precio al cliente lo ponés vos.'
-        }
-        actions={
-          proveedor && (
-            <ButtonLink to={`${BASE_PROPIOS}/nuevo`}>
-              <Icon name="plus" className="size-4" /> Nuevo producto
-            </ButtonLink>
-          )
-        }
-      />
-      {proveedor && (
-        <div className="mb-5 sm:max-w-sm">
-          <Tabs
-            label="Productos del catálogo"
-            value={mios ? 'mios' : 'venta'}
-            onChange={(value) => setParams(value === 'mios' ? { ver: 'mios' } : {}, { replace: true })}
-            items={[
-              { value: 'venta', label: 'En venta' },
-              { value: 'mios', label: 'Mis productos' },
-            ]}
-          />
-        </div>
-      )}
-      {mios ? <MisProductos /> : <EnVenta />}
-    </>
-  )
-}
-
-function EnVenta() {
   const [busqueda, setBusqueda] = useState('')
   const [creador, setCreador] = useState('')
   const [pagina, setPagina] = useState(1)
@@ -71,6 +26,7 @@ function EnVenta() {
 
   return (
     <>
+      <PageHeader title="Catálogo" description="Productos que podés vender. Tu costo es lo que le pagás a la empresa; el precio al cliente lo ponés vos." />
       <Card className="mb-5 grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_220px]">
         <Field label="Buscar">
           {(a11y) => (

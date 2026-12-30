@@ -2,6 +2,7 @@ import { AdminPedidosPage } from '@/features/admin/AdminPedidosPage'
 import { DuplicadosPage } from '@/features/admin/DuplicadosPage'
 import { DeliverysPage } from '@/features/admin/DeliverysPage'
 import { PagosTercerizadosPage } from '@/features/admin/PagosTercerizadosPage'
+import { ProveedorDetallePage } from '@/features/admin/ProveedorDetallePage'
 import { RepartidorDetallePage } from '@/features/admin/RepartidorDetallePage'
 import { UsuariosPage } from '@/features/admin/UsuariosPage'
 import { VendedorDetallePage } from '@/features/admin/VendedorDetallePage'
@@ -13,6 +14,7 @@ import { CatalogoAdminPage } from '@/features/catalogo/pages/CatalogoAdminPage'
 import { NuevoProductoGeneralPage } from '@/features/catalogo/pages/NuevoProductoGeneralPage'
 import { ProductoGeneralPage } from '@/features/catalogo/pages/ProductoGeneralPage'
 import { AdminSaldoVendedorPage } from '@/features/saldos/AdminSaldoVendedorPage'
+import { AdminSaldoProveedorPage } from '@/features/proveedores/AdminSaldoProveedorPage'
 import { SaldosPage } from '@/features/saldos/SaldosPage'
 import { EstadisticasPage } from '@/features/estadisticas/EstadisticasPage'
 
@@ -25,12 +27,14 @@ export const Duplicados = DuplicadosPage
 export const Deliverys = DeliverysPage
 export const PagosTercerizados = PagosTercerizadosPage
 export const Zonas = ZonasPage
-export const Catalogo = CatalogoAdminPage
-export const NuevoProductoCatalogo = NuevoProductoGeneralPage
+export const Catalogo = () => <CatalogoAdminPage basePath="/admin/catalogo" />
+export const NuevoProductoCatalogo = () => <NuevoProductoGeneralPage basePath="/admin/catalogo" />
 export const DetalleProductoCatalogo = () => <ProductoGeneralPage basePath="/admin/catalogo" />
 export const Usuarios = UsuariosPage
 export const DetalleVendedor = VendedorDetallePage
+export const DetalleProveedor = ProveedorDetallePage
 export const DetalleRepartidor = RepartidorDetallePage
 export const Saldos = SaldosPage
 export const SaldoVendedor = AdminSaldoVendedorPage
+export const SaldoProveedor = AdminSaldoProveedorPage
 export const Estadisticas = EstadisticasPage

@@ -24,7 +24,7 @@ type Dialogo = { tipo: 'agregar' } | { tipo: 'renombrar'; variante: Variante } |
 export function VariantesAdmin({ producto }: { producto: ProductoGeneral }) {
   const toast = useToast()
   const consignacion = enConsignacion(producto)
-  // En consignación no hay inversión que declarar (y al proveedor la API no se la da).
+  // En los de un proveedor no hay inversión inicial que declarar.
   const rentabilidad = useRentabilidad(producto._id, !consignacion)
   // Sin la inversión inicial la API no acepta movimientos: se pide antes.
   const inicialPendiente = rentabilidad.data?.inicialPendiente ?? false

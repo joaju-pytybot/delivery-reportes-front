@@ -168,3 +168,23 @@ describe('avisosEdicion (CU-26)', () => {
     ])
   })
 })
+
+describe('pagos a proveedores (CU-32)', () => {
+  const parte = { proveedorId: ids.PROVEEDOR, monto: 80000, fulfillment: 7500 }
+  const conPago = { ...entregado, productos: [catalogo], proveedores: [{ ...parte, liquidadoAt: '2026-12-22T12:00:00.000Z' }, { ...parte, liquidadoAt: null }] }
+
+  it('avisa los que se deshacen al cambiar el estado o editar, solo si ya se pagaron', () => {
+    const aviso = 'Se deshace el pago a un proveedor del 22/12/2026 (72.500 Gs).'
+    expect(consecuencias(conPago, 'CANCELADO').filter((linea) => linea.includes('proveedor'))).toEqual([aviso])
+    expect(avisosEdicion(conPago).filter((linea) => linea.includes('proveedor'))).toHaveLength(1)
+    expect(consecuencias(entregado, 'CANCELADO').some((linea) => linea.includes('proveedor'))).toBe(false)
+  })
+
+  it('el historial muestra los deshechos', () => {
+    const { detalles } = describirCambio({
+      tipo: 'EDICION', por: ids.ADMIN, at: '2026-12-23T12:00:00.000Z', campos: ['productos'],
+      pagosProveedorDeshechos: [{ proveedorId: ids.PROVEEDOR, at: '2026-12-22T12:00:00.000Z', por: ids.ADMIN, monto: 72500 }],
+    })
+    expect(detalles).toContain('Se deshizo el pago a un proveedor del 22/12/2026 (72.500 Gs).')
+  })
+})

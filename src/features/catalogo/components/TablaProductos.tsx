@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { Badge, Card } from '@/components/ui/Card'
 import { cn } from '@/components/ui/cn'
 import { formatNumero } from '@/lib/format'
-import { creadorDe, esperaPrecio, formatPrecio } from '../form'
+import { creadorDe, formatPrecio, sinPrecio } from '../form'
 import type { ProductoGeneral } from '../types'
 import { FotoPortada } from './FotoPortada'
 
@@ -22,7 +22,7 @@ export function TablaProductos({ productos, basePath, propio = false }: { produc
                     <EstadoProducto producto={producto} />
                   </p>
                   <p className="tabular text-xs text-gris">
-                    {propio ? 'Tu precio' : 'Compra'} {formatPrecio(producto.precioCompra)} · Vendedor {formatPrecio(producto.precioProveedor)} · Sugerido {formatPrecio(producto.precioSugerido)}
+                    {propio ? 'Tu precio' : 'Vendedor'} {formatPrecio(producto.precioProveedor)} · Sugerido {formatPrecio(producto.precioSugerido)} · {propio ? 'Tu costo' : 'Costo'} {formatPrecio(producto.precioCompra)}
                   </p>
                   {!propio && <p className="truncate text-xs text-gris">Cargado por {creadorDe(producto)}</p>}
                   <Stock producto={producto} />
@@ -42,8 +42,8 @@ export function TablaProductos({ productos, basePath, propio = false }: { produc
               </th>
               <th scope="col" className="px-4 py-3">Producto</th>
               {!propio && <th scope="col" className="px-4 py-3">Cargado por</th>}
-              <th scope="col" className="px-4 py-3 text-right">{propio ? 'Tu precio' : 'Compra'}</th>
-              <th scope="col" className="px-4 py-3 text-right">A vendedores</th>
+              <th scope="col" className="px-4 py-3 text-right">{propio ? 'Tu costo' : 'Costo'}</th>
+              <th scope="col" className="px-4 py-3 text-right">{propio ? 'Tu precio' : 'A vendedores'}</th>
               <th scope="col" className="px-4 py-3 text-right">Sugerido</th>
               <th scope="col" className="px-4 py-3 text-right">Stock</th>
               <th scope="col" className="px-4 py-3">Estado</th>
@@ -95,7 +95,7 @@ function Stock({ producto }: { producto: ProductoGeneral }) {
 }
 
 function EstadoProducto({ producto }: { producto: ProductoGeneral }) {
-  if (producto.activo && esperaPrecio(producto)) return <Badge className="shrink-0 bg-naranja-50 text-naranja-700">Esperando precio</Badge>
+  if (producto.activo && sinPrecio(producto)) return <Badge className="shrink-0 bg-naranja-50 text-naranja-700">Sin precio</Badge>
   return producto.activo ? (
     <Badge className="shrink-0 bg-exito-50 text-exito">En venta</Badge>
   ) : (

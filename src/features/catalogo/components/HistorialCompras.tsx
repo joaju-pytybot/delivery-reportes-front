@@ -12,7 +12,7 @@ import { TIPO_MOVIMIENTO } from '../rentabilidad'
 import { VARIANTE_UNICA, type Movimiento, type ProductoGeneral } from '../types'
 import { CorregirCompraDialog } from './ComprasDialogs'
 
-/** CU-27 (ADMIN): compras, pérdidas y correcciones del producto, de la última a la primera. */
+/** CU-27: compras, pérdidas y correcciones del producto, de la última a la primera. */
 export function HistorialCompras({ producto }: { producto: ProductoGeneral }) {
   const [pagina, setPagina] = useState(1)
   const [corrigiendo, setCorrigiendo] = useState<Movimiento | null>(null)

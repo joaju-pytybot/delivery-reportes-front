@@ -1,6 +1,6 @@
 import type { RouteObject } from 'react-router'
 import { PageLoader } from '@/components/ui/Spinner'
-import { HomeRedirect, PublicOnly, RequireAuth, RequireProveedor, RequireRole } from '@/features/auth/guards'
+import { HomeRedirect, PublicOnly, RequireAuth, RequireRole } from '@/features/auth/guards'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RegisterPage } from '@/features/auth/RegisterPage'
 import { AppLayout } from './layouts/AppLayout'
@@ -9,6 +9,7 @@ import { NotFoundPage, RouteErrorPage } from './NotFoundPage'
 
 // Las páginas de cada rol se cargan bajo demanda: un delivery no descarga el panel admin.
 const pedidos = () => import('./pages/pedidos')
+const proveedor = () => import('./pages/proveedor')
 const entregas = () => import('./pages/entregas')
 const admin = () => import('./pages/admin')
 const reportes = () => import('./pages/reportes')
@@ -51,10 +52,13 @@ export const routes: RouteObject[] = [
                 ],
               },
               {
-                element: <RequireProveedor />,
+                element: <RequireRole roles={['PROVEEDOR']} />,
                 children: [
-                  { path: '/catalogo/mios/nuevo', lazy: async () => ({ Component: (await pedidos()).NuevoProducto }) },
-                  { path: '/catalogo/mios/:id', lazy: async () => ({ Component: (await pedidos()).DetalleMiProducto }) },
+                  { path: '/proveedor/productos', lazy: async () => ({ Component: (await proveedor()).MisProductos }) },
+                  { path: '/proveedor/productos/nuevo', lazy: async () => ({ Component: (await proveedor()).NuevoProducto }) },
+                  { path: '/proveedor/productos/:id', lazy: async () => ({ Component: (await proveedor()).DetalleProducto }) },
+                  { path: '/proveedor/ventas', lazy: async () => ({ Component: (await proveedor()).MisVentas }) },
+                  { path: '/proveedor/saldo', lazy: async () => ({ Component: (await proveedor()).MiSaldo }) },
                 ],
               },
               {
@@ -76,6 +80,7 @@ export const routes: RouteObject[] = [
                   { path: '/admin/deliverys/pagos', lazy: async () => ({ Component: (await admin()).PagosTercerizados }) },
                   { path: '/admin/saldos', lazy: async () => ({ Component: (await admin()).Saldos }) },
                   { path: '/admin/saldos/:vendedorId', lazy: async () => ({ Component: (await admin()).SaldoVendedor }) },
+                  { path: '/admin/saldos/proveedores/:proveedorId', lazy: async () => ({ Component: (await admin()).SaldoProveedor }) },
                   { path: '/admin/zonas', lazy: async () => ({ Component: (await admin()).Zonas }) },
                   { path: '/admin/catalogo', lazy: async () => ({ Component: (await admin()).Catalogo }) },
                   { path: '/admin/catalogo/nuevo', lazy: async () => ({ Component: (await admin()).NuevoProductoCatalogo }) },
@@ -83,10 +88,14 @@ export const routes: RouteObject[] = [
                   { path: '/admin/usuarios', lazy: async () => ({ Component: (await admin()).Usuarios }) },
                   { path: '/admin/usuarios/:vendedorId', lazy: async () => ({ Component: (await admin()).DetalleVendedor }) },
                   { path: '/admin/usuarios/deliverys/:repartidorId', lazy: async () => ({ Component: (await admin()).DetalleRepartidor }) },
+                  { path: '/admin/usuarios/proveedores/:proveedorId', lazy: async () => ({ Component: (await admin()).DetalleProveedor }) },
                   { path: '/admin/estadisticas', lazy: async () => ({ Component: (await admin()).Estadisticas }) },
                 ],
               },
-              { path: '/reportes', lazy: async () => ({ Component: (await reportes()).Reportes }) },
+              {
+                element: <RequireRole roles={['ADMIN', 'VENDEDOR', 'REPARTIDOR']} />,
+                children: [{ path: '/reportes', lazy: async () => ({ Component: (await reportes()).Reportes }) }],
+              },
               { path: '*', element: <NotFoundPage /> },
             ],
           },
