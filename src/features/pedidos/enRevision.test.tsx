@@ -79,6 +79,8 @@ describe('pedido en revisión (CU-33)', () => {
     expect(screen.getByText('Si lo guardás igual, sale como cualquier otro pedido.')).toBeInTheDocument()
     expect(consultas.at(-1)).toEqual({ contactoCliente: '0981 222 333', catalogoIds: [remera._id] })
     await user.type(screen.getByLabelText('Contacto'), '4')
+    // El aviso se va al salir la consulta nueva: hay que esperarla, o le llega a la prueba siguiente.
+    await waitFor(() => expect(consultas.at(-1)).toEqual({ contactoCliente: '0981 222 3334', catalogoIds: [remera._id] }))
     await waitFor(() => expect(screen.queryByText(TITULO)).not.toBeInTheDocument())
   })
 
