@@ -2,12 +2,14 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { pedidoKeys, pedidosApi } from '@/features/pedidos/api'
 import { apiFetch } from '@/lib/api/client'
 
-/** CU-23: lo pendiente (o ya liquidado) de un vendedor, sobre sus pedidos ENTREGADOS. */
+/** CU-23: lo pendiente (o ya liquidado) de un vendedor, sobre sus pedidos entregados y los no recibidos (CU-34). */
 export interface SaldoVendedor {
   vendedorId: string
   nombre: string
   contacto: string
   pedidos: number
+  /** Parte de `pedidos` que el cliente no recibió: el vendedor debe solo el envío. No viene en APIs anteriores. */
+  noRecibidos?: number
   /** Lo que cobró el delivery (montoTotal). */
   cobrado: number
   delivery: number
@@ -18,13 +20,20 @@ export interface SaldoVendedor {
   fulfillment?: number
   /** montoARendir − costoCatalogo − fulfillment. Positivo: la empresa le debe; negativo: el vendedor le debe a la empresa. */
   saldo: number
+  /** Entregados que no están en nada de lo anterior hasta que el delivery rinda, y lo que van a sumar al saldo. No viene en APIs anteriores. */
+  porRendir?: PorRendir
+}
+
+export interface PorRendir {
+  pedidos: number
+  saldo: number
 }
 
 export interface Saldos {
   datos: SaldoVendedor[]
   /** aPagar: suma de saldos positivos. aCobrar: suma de los negativos, en positivo. */
-  totales: { pedidos: number; aPagar: number; aCobrar: number }
-  /** Corte usado (fecha de entrega, exclusivo). Hay que reenviarlo tal cual al liquidar. */
+  totales: { pedidos: number; aPagar: number; aCobrar: number; porRendir?: PorRendir }
+  /** Corte usado (entregado y rendido antes, exclusivo). Hay que reenviarlo tal cual al liquidar. */
   hasta: string
   liquidado: boolean
 }
@@ -57,12 +66,18 @@ export function useSaldos(filtros: SaldosFiltros) {
   return useQuery({ queryKey: saldosKeys.get(filtros), queryFn: () => saldosApi.get(filtros), placeholderData: keepPreviousData })
 }
 
-/** Pedidos que forman el saldo: los entregados del vendedor, pendientes o ya liquidados. */
+/** Pedidos que forman el saldo: los entregados y no recibidos del vendedor, pendientes o ya liquidados. */
 export const LIMITE_PEDIDOS_SALDO = 100
 
 export function usePedidosSaldo(vendedorId: string, liquidado: boolean, pagina: number) {
   const filtros = { vendedorId, liquidado, pagina, limite: LIMITE_PEDIDOS_SALDO }
   return useQuery({ queryKey: pedidoKeys.list(filtros), queryFn: () => pedidosApi.list(filtros), placeholderData: keepPreviousData })
+}
+
+/** Entregados que esperan la rendición del delivery para entrar en el saldo: los más nuevos, hasta el límite. */
+export function usePedidosPorRendir(vendedorId: string) {
+  const filtros = { vendedorId, saldoPorRendir: true as const, limite: LIMITE_PEDIDOS_SALDO }
+  return useQuery({ queryKey: pedidoKeys.list(filtros), queryFn: () => pedidosApi.list(filtros) })
 }
 
 export function useLiquidacion() {

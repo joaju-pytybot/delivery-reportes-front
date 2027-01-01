@@ -1,5 +1,5 @@
 import { formatFecha } from '@/lib/format'
-import { unidadesCatalogo } from './cambioEstado'
+import { pagosProveedores, unidadesCatalogo } from './cambioEstado'
 import type { Pedido } from './types'
 
 /**
@@ -23,9 +23,13 @@ export function avisosEdicion(pedido: Pedido): string[] {
       `Al vendedor se le pagó el ${formatFecha(pedido.liquidadoAt)}. Si cambia su saldo (lo que hay que rendir menos el catálogo), el pago se deshace y queda pendiente.`,
     )
   }
+  for (const pago of pagosProveedores(pedido)) {
+    avisos.push(`A un proveedor se le pagó el ${pago}. Si cambiás sus productos en el pedido, el pago se deshace y queda pendiente por el monto nuevo.`)
+  }
   if (pedido.pagoDeliveryAt) {
     avisos.push(`El envío ya se le pagó al delivery el ${formatFecha(pedido.pagoDeliveryAt)}. Si cambiás a una zona con otra tarifa de tercerizado, ese pago se deshace.`)
   }
+  if (pedido.noRecibidoAt) avisos.push('El vendedor debe el envío de este viaje: si cambiás la zona, debe el de la zona nueva.')
   if (pedido.estado === 'CANCELADO') {
     avisos.push(
       catalogo

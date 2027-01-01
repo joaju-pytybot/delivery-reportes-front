@@ -11,6 +11,7 @@ import { cobraEnvioAparte } from '../cobro'
 import { accionesDisponibles } from '../permisos'
 import { PedidoForm } from '../components/PedidoForm'
 import { pedidoToForm, toUpdatePayload } from '../form'
+import { pagosProveedores } from '../cambioEstado'
 import { avisosEdicion } from '../edicion'
 import { etiquetaEstado } from '../types'
 
@@ -66,6 +67,7 @@ export function EditarPedidoPage({ basePath = '/pedidos' }: { basePath?: string 
         // Mientras nadie lo tomó, al guardar se suma el delivery aunque se haya cargado con el envío incluido en el precio.
         envioAparte={pedido.estado === 'INICIADO' || cobraEnvioAparte(pedido)}
         costoFulfillment={pedido.costoFulfillment ?? 0}
+        pedidoId={pedido._id}
         submitLabel="Guardar cambios"
         onCancel={() => navigate(`${basePath}/${id}`)}
         onSubmit={async (values) => {
@@ -85,9 +87,12 @@ export function EditarPedidoPage({ basePath = '/pedidos' }: { basePath?: string 
             throw error
           }
           toast.success('Cambios guardados.')
+          if (actualizado.enRevision && !pedido.enRevision) toast.info('El pedido quedó en revisión hasta que un administrador lo apruebe.')
+          if (!actualizado.enRevision && pedido.enRevision) toast.info('El pedido salió de revisión: ya no coincide con otro.')
           // CU-26: si el cambio tocó la plata, el backend reabre la rendición o el pago al vendedor.
           if (pedido.rendidoAt && !actualizado.rendidoAt) toast.info('La rendición del delivery volvió a quedar pendiente.')
           if (pedido.liquidadoAt && !actualizado.liquidadoAt) toast.info('El pago al vendedor volvió a quedar pendiente.')
+          if (pagosProveedores(actualizado).length < pagosProveedores(pedido).length) toast.info('El pago a un proveedor volvió a quedar pendiente.')
           navigate(`${basePath}/${id}`, { replace: true })
         }}
       />

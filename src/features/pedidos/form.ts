@@ -101,7 +101,7 @@ export const CAMPOS_PEDIDO = Object.keys(pedidoBase.shape)
  * precio a vendedores, solo para la vista previa (el servidor pone el suyo).
  */
 export function lineaCatalogo(
-  producto: { _id: string; nombre: string; precioProveedor: number; precioSugerido: number | null },
+  producto: { _id: string; nombre: string; precioProveedor: number | null; precioSugerido: number | null },
   variante: { _id: string; nombre: string; stock: number },
   cantidad = 1,
 ): PedidoFormValues['productos'][number] {
@@ -109,7 +109,7 @@ export function lineaCatalogo(
     nombre: variante.nombre === VARIANTE_UNICA ? producto.nombre : `${producto.nombre} - ${variante.nombre}`,
     cantidad,
     precioUnitario: producto.precioSugerido ?? Number.NaN,
-    costoUnitario: producto.precioProveedor,
+    costoUnitario: producto.precioProveedor ?? Number.NaN,
     catalogoId: producto._id,
     varianteId: variante._id,
     stockDisponible: variante.stock,

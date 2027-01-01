@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useSearchParams } from 'react-router'
 import { z } from 'zod'
@@ -17,12 +17,24 @@ import { ROLES, rolLabels, type Rol, type Usuario } from '@/features/usuarios/ty
 import { getErrorMessage } from '@/lib/api/client'
 import { applyApiErrors } from '@/lib/api/errors'
 import { formatFecha } from '@/lib/format'
+import { useDebounced } from '@/lib/useDebounced'
 
 const rolBadge: Record<Rol, string> = {
   ADMIN: 'bg-azul text-white',
   VENDEDOR: 'bg-celeste-50 text-azul ring-1 ring-inset ring-celeste',
+  PROVEEDOR: 'bg-naranja-50 text-naranja-700 ring-1 ring-inset ring-naranja/25',
   REPARTIDOR: 'bg-cafe-50 text-cafe ring-1 ring-inset ring-cafe/25',
 }
+
+/** El detalle de cada rol; un administrador no tiene. */
+const rutaDetalle: Partial<Record<Rol, string>> = {
+  VENDEDOR: '/admin/usuarios',
+  PROVEEDOR: '/admin/usuarios/proveedores',
+  REPARTIDOR: '/admin/usuarios/deliverys',
+}
+
+/** Máximo que acepta la API en `q`. */
+const BUSQUEDA_MAXIMA = 100
 
 /** Opciones de "Estado". Una cuenta sin aceptar no cuenta como inactiva: nunca llegó a entrar. */
 const estados: Record<string, { label: string; filtro: UsuarioFiltros }> = {
@@ -39,14 +51,15 @@ export function UsuariosPage() {
   const [params, setParams] = useSearchParams()
   const rol = ROLES.find((value) => value === params.get('rol'))
   const estado = Object.keys(estados).find((value) => value === params.get('estado'))
+  const q = (params.get('q') ?? '').trim().slice(0, BUSQUEDA_MAXIMA)
   const pagina = Math.max(1, Math.trunc(Number(params.get('pagina'))) || 1)
   const [editando, setEditando] = useState<Usuario | 'nuevo' | null>(null)
   const guardar = useGuardarUsuario()
   const decidir = useDecidirCuenta()
-  const query = useUsuarios({ rol, ...(estado ? estados[estado].filtro : {}), pagina, limite: 20 })
+  const query = useUsuarios({ rol, ...(estado ? estados[estado].filtro : {}), q: q || undefined, pagina, limite: 20 })
 
   /** Cambiar un filtro vuelve a la primera página. */
-  function filtrar(clave: 'rol' | 'estado' | 'pagina', valor: string) {
+  function filtrar(clave: 'q' | 'rol' | 'estado' | 'pagina', valor: string) {
     setParams(
       (actuales) => {
         const nuevos = new URLSearchParams(actuales)
@@ -83,7 +96,7 @@ export function UsuariosPage() {
     <>
       <PageHeader
         title="Usuarios"
-        description="Vendedores, deliverys y administradores. Desactivar a alguien le corta el acceso al instante."
+        description="Vendedores, proveedores, deliverys y administradores. Desactivar a alguien le corta el acceso al instante."
         actions={
           <Button onClick={() => setEditando('nuevo')}>
             <Icon name="plus" className="size-4" /> Nuevo usuario
@@ -91,7 +104,10 @@ export function UsuariosPage() {
         }
       />
 
-      <div className="mb-4 grid max-w-md grid-cols-2 gap-3">
+      <div className="mb-4 grid max-w-3xl grid-cols-2 gap-3 sm:grid-cols-4">
+        <Buscador valor={q} onBuscar={(texto) => {
+          if (texto !== q) filtrar('q', texto)
+        }} />
         <Field label="Rol">
           {(a11y) => (
             <Select
@@ -131,7 +147,7 @@ export function UsuariosPage() {
       ) : query.isError ? (
         <ErrorState message={getErrorMessage(query.error)} onRetry={() => query.refetch()} />
       ) : query.data.total === 0 ? (
-        <EmptyState title={estado === 'pendientes' ? 'No hay cuentas esperando aprobación' : 'No hay usuarios con esos filtros'} />
+        <EmptyState title={q ? `No hay usuarios con “${q}” en el nombre${rol || estado ? ' y esos filtros' : ''}` : estado === 'pendientes' ? 'No hay cuentas esperando aprobación' : 'No hay usuarios con esos filtros'} />
       ) : (
         <>
           <Card className="divide-y divide-linea">
@@ -160,8 +176,8 @@ export function UsuariosPage() {
                     {cuenta === 'PENDIENTE' && <Badge className="bg-naranja-50 text-naranja-700">Esperando aprobación</Badge>}
                     {cuenta === 'RECHAZADA' && <Badge className="bg-peligro-50 text-peligro">Rechazado</Badge>}
                     {cuenta === 'ACEPTADA' && !usuario.activo && <Badge className="bg-apagado-50 text-apagado">Inactivo</Badge>}
-                    {usuario.rol === 'VENDEDOR' && cuenta === 'ACEPTADA' && (
-                      <ButtonLink size="sm" variant="secondary" to={`/admin/usuarios/${usuario._id}`}>
+                    {rutaDetalle[usuario.rol] && cuenta === 'ACEPTADA' && (
+                      <ButtonLink size="sm" variant="secondary" to={`${rutaDetalle[usuario.rol]}/${usuario._id}`}>
                         Ver detalle<span className="sr-only"> de {usuario.nombre}</span>
                       </ButtonLink>
                     )}
@@ -194,6 +210,27 @@ export function UsuariosPage() {
 
       {editando && <UsuarioFormDialog usuario={editando === 'nuevo' ? null : editando} soyYo={editando !== 'nuevo' && editando._id === yo._id} onClose={() => setEditando(null)} />}
     </>
+  )
+}
+
+/** Busca al dejar de escribir. El texto es propio (la URL cambia después) y sigue a `valor` si cambia desde afuera. */
+function Buscador({ valor, onBuscar }: { valor: string; onBuscar: (texto: string) => void }) {
+  const [texto, setTexto] = useState(valor)
+  const [aplicado, setAplicado] = useState(valor)
+  const listo = useDebounced(texto.trim())
+  if (valor !== aplicado) {
+    setAplicado(valor)
+    if (valor !== listo) setTexto(valor)
+  }
+  const buscar = useEffectEvent(onBuscar)
+  useEffect(() => {
+    buscar(listo)
+  }, [listo])
+
+  return (
+    <Field label="Buscar" className="col-span-2">
+      {(a11y) => <Input {...a11y} type="search" placeholder="Nombre del usuario" maxLength={BUSQUEDA_MAXIMA} value={texto} onChange={(event) => setTexto(event.target.value)} />}
+    </Field>
   )
 }
 

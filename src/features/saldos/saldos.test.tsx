@@ -96,6 +96,63 @@ describe('saldos de vendedores (CU-23)', () => {
     expect(body).toEqual({ vendedorId: vendedor._id, hasta: HASTA, liquidado: true })
   })
 
+  it('el vendedor ve el envío de un pedido no recibido restado de su saldo (CU-34)', async () => {
+    const noRecibido = entregado(2, { estado: 'CANCELADO', entregadoAt: null, canceladoAt: '2026-12-20T15:00:00.000Z', noRecibidoAt: '2026-12-20T15:00:00.000Z', costoDelivery: 25000 })
+    server.use(
+      http.get(`${API}/reportes/saldos-vendedores`, () =>
+        HttpResponse.json(saldos({ datos: [{ ...saldos().datos[0], pedidos: 2, noRecibidos: 1, saldo: 10000 }] }))),
+      http.get(`${API}/pedidos`, () => HttpResponse.json(paginated([entregado(1, { montoARendir: 75000, totalCostoCatalogo: 40000 }), noRecibido]))),
+    )
+    renderApp('/saldo', { usuario: vendedor })
+
+    const fila = (await screen.findByRole('link', { name: '#2' })).closest('li')!
+    expect(within(fila).getByText('No recibido')).toBeInTheDocument()
+    expect(within(fila).getByText(/envío − 25\.000 Gs: el delivery hizo el viaje/)).toBeInTheDocument()
+    expect(within(fila).getByText('debés')).toBeInTheDocument()
+    expect(screen.getByText('Pedidos no recibidos')).toBeInTheDocument()
+  })
+
+  describe('lo que espera la rendición del delivery', () => {
+    const espera = entregado(4, { entregadoAt: '2027-01-05T15:00:00.000Z', rendidoAt: null, montoTotal: 100000, montoARendir: 75000, totalCostoCatalogo: 40000 })
+    const fila = { ...saldos().datos[0], porRendir: { pedidos: 1, saldo: 35000 } }
+    const conEspera = () =>
+      server.use(
+        http.get(`${API}/reportes/saldos-vendedores`, () =>
+          HttpResponse.json(saldos({ datos: [fila], totales: { pedidos: 2, aPagar: 70000, aCobrar: 0, porRendir: { pedidos: 1, saldo: 35000 } } }))),
+        http.get(`${API}/usuarios`, () => HttpResponse.json(paginated([vendedor]))),
+        http.get(`${API}/pedidos`, ({ request }) => {
+          const params = new URL(request.url).searchParams
+          expect(params.get('vendedorId')).toBe(vendedor._id)
+          return HttpResponse.json(paginated(params.get('saldoPorRendir') === 'true' ? [espera] : [entregado(1), entregado(2)]))
+        }),
+      )
+
+    it('el admin lo ve aparte del total a pagar', async () => {
+      conEspera()
+      renderApp('/admin/saldos', { usuario: makeUsuario('ADMIN') })
+      expect(await screen.findByText('1 pedido entregado espera la rendición:')).toBeInTheDocument()
+      expect(screen.getAllByText('+ 1 por rendir').length).toBeGreaterThan(0)
+      expect(screen.getByText('A pagar a vendedores').parentElement).toHaveTextContent('70.000 Gs')
+    })
+
+    it('en el detalle se lista sin casilla: no se puede pagar', async () => {
+      conEspera()
+      renderApp(`/admin/saldos/${vendedor._id}`, { usuario: makeUsuario('ADMIN') })
+      expect(await screen.findByRole('link', { name: '#4' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Esperan la rendición' })).toBeInTheDocument()
+      expect(screen.getByRole('checkbox', { name: 'Seleccionar #1' })).toBeInTheDocument()
+      expect(screen.queryByRole('checkbox', { name: 'Seleccionar #4' })).not.toBeInTheDocument()
+    })
+
+    it('el vendedor entiende por qué una venta entregada no está en su saldo', async () => {
+      conEspera()
+      renderApp('/saldo', { usuario: vendedor })
+      expect(await screen.findByRole('link', { name: '#4' })).toBeInTheDocument()
+      expect(screen.getByText(/Entran en tu saldo cuando lo rinda/)).toBeInTheDocument()
+      expect(screen.getByText('1 pedido entregado. Todavía no está en el saldo.')).toBeInTheDocument()
+    })
+  })
+
   it('liquida pedidos sueltos por ids con la fecha del pago', async () => {
     let body: Record<string, unknown> | undefined
     server.use(

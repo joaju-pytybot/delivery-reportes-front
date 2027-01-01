@@ -19,6 +19,8 @@ export function homePath(rol: Rol) {
   switch (rol) {
     case 'VENDEDOR':
       return '/pedidos'
+    case 'PROVEEDOR':
+      return '/proveedor/productos'
     case 'REPARTIDOR':
       return '/entregas'
     case 'ADMIN':

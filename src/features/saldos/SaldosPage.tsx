@@ -1,83 +1,100 @@
 import { Link, useSearchParams } from 'react-router'
-import { Button } from '@/components/ui/Button'
 import { Card, EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
-import { cn } from '@/components/ui/cn'
 import { Icon } from '@/components/ui/Icon'
 import { PageLoader } from '@/components/ui/Spinner'
 import { Tabs } from '@/components/ui/Tabs'
+import { SaldosProveedores } from '@/features/proveedores/SaldosProveedores'
 import { getErrorMessage } from '@/lib/api/client'
-import { formatFechaHora, formatGs } from '@/lib/format'
+import { formatGs } from '@/lib/format'
 import { useSaldos, type SaldoVendedor } from './api'
-import { plural, sentidoSaldo } from './saldo'
+import { pedidosDelSaldo, plural, sentidoSaldo } from './saldo'
 import { SaldoMonto } from './SaldoMonto'
+import { Totales } from './Totales'
 
 type Tab = 'pendientes' | 'liquidados'
+type De = 'vendedores' | 'proveedores'
 
-/** CU-23: cuánto se le debe a cada vendedor (o él a la empresa) por sus pedidos entregados. */
+/** CU-23 y CU-32: cuánto se le debe a cada vendedor y a cada proveedor (o ellos a la empresa) por los pedidos entregados. */
 export function SaldosPage() {
   const [params, setParams] = useSearchParams()
   const tab: Tab = params.get('tab') === 'liquidados' ? 'liquidados' : 'pendientes'
-  const liquidado = tab === 'liquidados'
-  const query = useSaldos({ liquidado })
+  const de: De = params.get('de') === 'proveedores' ? 'proveedores' : 'vendedores'
+
+  function cambiar(next: { tab?: Tab; de?: De }) {
+    setParams(
+      { ...((next.de ?? de) === 'proveedores' ? { de: 'proveedores' } : {}), ...((next.tab ?? tab) === 'liquidados' ? { tab: 'liquidados' } : {}) },
+      { replace: true },
+    )
+  }
 
   return (
     <>
       <PageHeader
-        title="Saldos de vendedores"
-        description="Por vendedor, sobre sus pedidos entregados con productos del catálogo: lo que hay que rendir menos lo que debe por esos productos y el fulfillment."
+        title={de === 'proveedores' ? 'Saldos de proveedores' : 'Saldos de vendedores'}
+        description={
+          de === 'proveedores'
+            ? 'Por proveedor, sobre los pedidos entregados y rendidos con sus productos: lo que valen a precio de vendedor menos el fulfillment de cada pedido.'
+            : 'Por vendedor, sobre sus pedidos entregados y rendidos con productos del catálogo: lo que hay que rendir menos lo que debe por esos productos y el fulfillment. De los no recibidos, debe el envío.'
+        }
       />
-      <div className="mb-5">
+      <div className="mb-5 grid gap-3 sm:grid-cols-2">
+        <Tabs
+          label="De quién"
+          value={de}
+          onChange={(value) => cambiar({ de: value })}
+          items={[
+            { value: 'vendedores', label: 'Vendedores' },
+            { value: 'proveedores', label: 'Proveedores' },
+          ]}
+        />
         <Tabs
           label="Saldos"
           value={tab}
-          onChange={(value) => setParams(value === 'liquidados' ? { tab: value } : {}, { replace: true })}
+          onChange={(value) => cambiar({ tab: value })}
           items={[
             { value: 'pendientes', label: 'Pendientes' },
             { value: 'liquidados', label: 'Liquidados' },
           ]}
         />
       </div>
-
-      {query.isPending ? (
-        <PageLoader />
-      ) : query.isError ? (
-        <ErrorState message={getErrorMessage(query.error)} onRetry={() => query.refetch()} />
-      ) : (
-        <div className="space-y-5">
-          <div className="grid grid-cols-2 gap-3">
-            <Total label={liquidado ? 'Pagado a vendedores' : 'A pagar a vendedores'} valor={formatGs(query.data.totales.aPagar)} tono={query.data.totales.aPagar ? 'exito' : 'cero'} />
-            <Total label={liquidado ? 'Cobrado a vendedores' : 'A cobrar a vendedores'} valor={formatGs(query.data.totales.aCobrar)} tono={query.data.totales.aCobrar ? 'peligro' : 'cero'} />
-          </div>
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gris">
-            {plural(query.data.totales.pedidos, 'pedido entregado', 'pedidos entregados')}
-            {liquidado ? '.' : ` hasta el ${formatFechaHora(query.data.hasta)}.`}
-            {!liquidado && (
-              <Button size="sm" variant="ghost" onClick={() => query.refetch()} loading={query.isFetching}>
-                Actualizar
-              </Button>
-            )}
-          </p>
-          {query.data.datos.length === 0 ? (
-            <EmptyState
-              title={liquidado ? 'Todavía no se liquidó ningún saldo' : 'No hay saldos pendientes'}
-              description={liquidado ? 'Cuando marques un saldo como pagado, aparece acá.' : 'Cuando se entregue un pedido con productos del catálogo, el saldo con su vendedor aparece acá.'}
-            />
-          ) : (
-            <TablaSaldos datos={query.data.datos} tab={tab} />
-          )}
-        </div>
-      )}
+      {de === 'proveedores' ? <SaldosProveedores liquidado={tab === 'liquidados'} /> : <SaldosVendedores tab={tab} />}
     </>
   )
 }
 
-function Total({ label, valor, tono }: { label: string; valor: string; tono?: 'exito' | 'peligro' | 'cero' }) {
+function SaldosVendedores({ tab }: { tab: Tab }) {
+  const liquidado = tab === 'liquidados'
+  const query = useSaldos({ liquidado })
+
+  if (query.isPending) return <PageLoader />
+  if (query.isError) return <ErrorState message={getErrorMessage(query.error)} onRetry={() => query.refetch()} />
+  const { datos, totales, hasta } = query.data
   return (
-    <Card className="p-3 sm:p-4">
-      <p className="text-xs font-semibold text-gris">{label}</p>
-      <p className={cn('tabular mt-1 text-xl font-extrabold sm:text-2xl', tono === 'exito' ? 'text-exito' : tono === 'peligro' ? 'text-peligro' : tono === 'cero' ? 'text-gris' : 'text-azul-900')}>{valor}</p>
-    </Card>
+    <div className="space-y-5">
+      <Totales
+        totales={totales}
+        liquidado={liquidado}
+        quienes="vendedores"
+        resumen={pedidosDelSaldo({ pedidos: totales.pedidos, noRecibidos: datos.reduce((total, fila) => total + (fila.noRecibidos ?? 0), 0) })}
+        hasta={hasta}
+        onActualizar={() => query.refetch()}
+        actualizando={query.isFetching}
+      />
+      {datos.length === 0 ? (
+        <EmptyState
+          title={liquidado ? 'Todavía no se liquidó ningún saldo' : 'No hay saldos pendientes'}
+          description={liquidado ? 'Cuando marques un saldo como pagado, aparece acá.' : 'Cuando el delivery rinda un pedido con productos del catálogo, el saldo con su vendedor aparece acá.'}
+        />
+      ) : (
+        <TablaSaldos datos={datos} tab={tab} />
+      )}
+    </div>
   )
+}
+
+function EsperaRendicion({ fila }: { fila: SaldoVendedor }) {
+  if (!fila.porRendir?.pedidos) return null
+  return <span className="tabular block text-xs whitespace-nowrap text-naranja-700">+ {fila.porRendir.pedidos} por rendir</span>
 }
 
 function TablaSaldos({ datos, tab }: { datos: SaldoVendedor[]; tab: Tab }) {
@@ -91,7 +108,8 @@ function TablaSaldos({ datos, tab }: { datos: SaldoVendedor[]; tab: Tab }) {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="truncate font-bold text-tinta">{fila.nombre}</p>
-                  <p className="tabular text-xs text-gris">{plural(fila.pedidos, 'pedido entregado', 'pedidos entregados')}</p>
+                  <p className="tabular text-xs text-gris">{pedidosDelSaldo(fila)}</p>
+                  <EsperaRendicion fila={fila} />
                 </div>
                 <div className="shrink-0 text-right">
                   <SaldoMonto saldo={fila.saldo} className="block text-lg" />
@@ -133,7 +151,11 @@ function TablaSaldos({ datos, tab }: { datos: SaldoVendedor[]; tab: Tab }) {
                     {fila.nombre}
                   </Link>
                 </td>
-                <td className="px-4 py-3 text-right">{fila.pedidos}</td>
+                <td className="px-4 py-3 text-right">
+                  {fila.pedidos}
+                  {fila.noRecibidos ? <span className="block text-xs whitespace-nowrap text-gris">{plural(fila.noRecibidos, 'no recibido', 'no recibidos')}</span> : null}
+                  <EsperaRendicion fila={fila} />
+                </td>
                 <td className="px-4 py-3 text-right">{formatGs(fila.cobrado)}</td>
                 <td className="px-4 py-3 text-right">{formatGs(fila.delivery)}</td>
                 <td className="px-4 py-3 text-right">{formatGs(fila.montoARendir)}</td>
@@ -150,7 +172,7 @@ function TablaSaldos({ datos, tab }: { datos: SaldoVendedor[]; tab: Tab }) {
       </Card>
       <p className="flex items-center gap-1.5 text-xs text-gris">
         <Icon name="alert" className="size-3.5 shrink-0" />
-        Saldo = a rendir − catálogo − fulfillment. No espera a que el delivery rinda el efectivo.
+        Saldo = a rendir − catálogo − fulfillment. Lo entregado desde el 01/01/2027 entra cuando el delivery rinde; si no cobró nada, al entregarse.
       </p>
     </>
   )

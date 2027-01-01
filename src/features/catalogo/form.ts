@@ -22,14 +22,16 @@ const collator = new Intl.Collator('es', { sensitivity: 'base' })
 export const mismoNombre = (a: string, b: string) => collator.compare(a.trim(), b.trim()) === 0
 
 /**
- * Espejo de createCatalogoSchema (CU-19): los tres precios son obligatorios. Un producto sin talla ni
- * color lleva solo el stock (la API crea la variante "Único"); si no, una lista de variantes.
+ * Espejo de createCatalogoSchema (CU-19): los tres precios son obligatorios, salvo lo que le cuesta a un
+ * proveedor (CU-32), que puede no decirlo. Un producto sin talla ni color lleva solo el stock (la API crea la
+ * variante "Único"); si no, una lista de variantes.
  */
-export const productoGeneralSchema = z
+const crearProductoSchema = (deProveedor: boolean) => z
   .object({
     nombre: z.string().trim().min(1, 'Ingresá un nombre').max(150, 'Máximo 150 caracteres'),
     descripcion: z.string().trim().max(2000, 'Máximo 2000 caracteres'),
-    precioCompra: precio('el precio de compra'),
+    // Vacío es NaN. Va acá y no en superRefine, que no corre si falta otro campo: así se marcan todos juntos.
+    precioCompra: deProveedor ? precio('tu costo').or(z.nan()) : precio('el precio de compra'),
     precioProveedor: precio('el precio para los vendedores'),
     precioSugerido: precio('el precio sugerido'),
     conVariantes: z.boolean(),
@@ -53,6 +55,10 @@ export const productoGeneralSchema = z
       if (!stock.success) ctx.addIssue({ code: 'custom', path: ['variantes', index, 'stock'], message: stock.error.issues[0].message })
     })
   })
+
+export const productoGeneralSchema = crearProductoSchema(false)
+/** De un proveedor, lo edite él o un admin. */
+export const productoProveedorSchema = crearProductoSchema(true)
 
 export type ProductoGeneralValues = z.infer<typeof productoGeneralSchema>
 
@@ -78,7 +84,7 @@ export function toCrearPayload(values: ProductoGeneralValues): CrearProductoGene
   return {
     nombre: values.nombre.trim(),
     ...(descripcion ? { descripcion } : {}),
-    precioCompra: values.precioCompra,
+    ...(Number.isFinite(values.precioCompra) ? { precioCompra: values.precioCompra } : {}),
     precioProveedor: values.precioProveedor,
     precioSugerido: values.precioSugerido,
     ...(values.conVariantes
@@ -94,23 +100,42 @@ export function toEditarPayload(values: ProductoGeneralValues, producto: Product
   const descripcion = values.descripcion.trim()
   if (nombre !== producto.nombre) payload.nombre = nombre
   if (descripcion !== (producto.descripcion ?? '')) payload.descripcion = descripcion
-  if (values.precioCompra !== producto.precioCompra) payload.precioCompra = values.precioCompra
+  const compra = Number.isFinite(values.precioCompra) ? values.precioCompra : null
+  if (compra !== (producto.precioCompra ?? null)) payload.precioCompra = compra
   if (values.precioProveedor !== producto.precioProveedor) payload.precioProveedor = values.precioProveedor
   if (values.precioSugerido !== producto.precioSugerido) payload.precioSugerido = values.precioSugerido
   return payload
 }
 
-/** Ganancia de la empresa por unidad (precio a vendedores − compra); null sin precio de compra. */
-export function margenEmpresa(producto: Pick<ProductoGeneral, 'precioProveedor' | 'precioCompra'>) {
-  return typeof producto.precioCompra === 'number' ? producto.precioProveedor - producto.precioCompra : null
+/** Ganancia por unidad de quien lo cargó, la empresa o el proveedor (precio a vendedores − compra); null sin precio de compra. */
+export function margenUnidad(producto: Pick<ProductoGeneral, 'precioProveedor' | 'precioCompra'>) {
+  return typeof producto.precioCompra === 'number' && producto.precioProveedor !== null ? producto.precioProveedor - producto.precioCompra : null
 }
 
 /** Lo que gana el vendedor por unidad si vende al precio sugerido; null sin sugerido. */
 export function gananciaVendedor(producto: Pick<ProductoGeneral, 'precioProveedor' | 'precioSugerido'>) {
-  return typeof producto.precioSugerido === 'number' ? producto.precioSugerido - producto.precioProveedor : null
+  return typeof producto.precioSugerido === 'number' && producto.precioProveedor !== null ? producto.precioSugerido - producto.precioProveedor : null
 }
 
-/** Importe o "—" para los precios que faltan en productos cargados antes de que existieran. */
+/**
+ * CU-32: lo que le queda al proveedor de un pedido con una sola unidad. La empresa le cobra el fulfillment una vez por
+ * pedido, así que con más unidades le queda más por cada una. `ganancia` es null si no dijo cuánto le cuesta.
+ */
+export function quedaAlProveedor({ precioProveedor, precioCompra }: { precioProveedor: number; precioCompra?: number | null }, fulfillment: number) {
+  const queda = precioProveedor - fulfillment
+  return { queda, ganancia: typeof precioCompra === 'number' && Number.isFinite(precioCompra) ? queda - precioCompra : null }
+}
+
+/** Sin precio a vendedores no está a la venta. Solo pasa en productos viejos. */
+export const sinPrecio = (producto: Pick<ProductoGeneral, 'precioProveedor'>) => producto.precioProveedor === null
+
+/** Producto de un proveedor (CU-32): su stock no es una compra de la empresa y ella no gana un margen, solo el fulfillment. */
+export const enConsignacion = (producto: Pick<ProductoGeneral, 'proveedorId'>) => producto.proveedorId !== null
+
+/** Quién cargó el producto. */
+export const creadorDe = (producto: Pick<ProductoGeneral, 'proveedorId' | 'proveedorNombre'>) => (producto.proveedorId ? producto.proveedorNombre || 'Proveedor' : 'Empresa')
+
+/** Importe o "—" para los precios que faltan. */
 export function formatPrecio(value: number | null | undefined) {
   return typeof value === 'number' ? formatGs(value) : '—'
 }

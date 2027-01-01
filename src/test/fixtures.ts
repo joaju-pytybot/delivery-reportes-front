@@ -1,5 +1,6 @@
 import type { Movimiento, ProductoGeneral, Rentabilidad } from '@/features/catalogo/types'
 import type { Pedido } from '@/features/pedidos/types'
+import type { ResumenProveedor, SaldosProveedores, VentaProveedor } from '@/features/proveedores/api'
 import type { Rol, Usuario } from '@/features/usuarios/types'
 import type { Zona } from '@/features/zonas/api'
 
@@ -7,6 +8,7 @@ export const ids: Record<Rol, string> = {
   ADMIN: '6737a1f0c2b4e8a1d4f00000',
   VENDEDOR: '6737a1f0c2b4e8a1d4f00001',
   REPARTIDOR: '6737a1f0c2b4e8a1d4f00002',
+  PROVEEDOR: '6737a1f0c2b4e8a1d4f00003',
 }
 
 /** JWT falso con `exp` (solo el payload importa en el front). */
@@ -19,7 +21,7 @@ export function makeToken(expiresInSeconds = 3600) {
 }
 
 export function makeUsuario(rol: Rol, overrides: Partial<Usuario> = {}): Usuario {
-  const nombres: Record<Rol, string> = { ADMIN: 'Ana Admin', VENDEDOR: 'Luciano Benítez', REPARTIDOR: 'Carlos Gómez' }
+  const nombres: Record<Rol, string> = { ADMIN: 'Ana Admin', VENDEDOR: 'Luciano Benítez', REPARTIDOR: 'Carlos Gómez', PROVEEDOR: 'Distribuidora Sur' }
   return {
     _id: ids[rol],
     nombre: nombres[rol],
@@ -91,6 +93,7 @@ export function makeProductoGeneral(overrides: Partial<ProductoGeneral> = {}): P
   return {
     _id: '6767d000c2b4e8a1d4f00001',
     proveedorId: null,
+    proveedorNombre: null,
     nombre: 'Remera',
     descripcion: 'Algodón',
     precioCompra: 25000,
@@ -136,6 +139,50 @@ export function makeMovimiento(overrides: Partial<Movimiento> = {}): Movimiento 
     fecha: '2026-12-20T14:00:00.000Z',
     nota: '',
     porNombre: 'Admin',
+    ...overrides,
+  }
+}
+
+/** Dos termos a 80.000 en un pedido entregado y rendido: le quedan 152.500. */
+export function makeVenta(overrides: Partial<VentaProveedor> = {}): VentaProveedor {
+  return {
+    _id: '6737c000c2b4e8a1d4f00201',
+    numero: 71,
+    fechaPedido: '2026-12-20T03:00:00.000Z',
+    estado: 'ENTREGADO',
+    noRecibido: false,
+    entregadoAt: '2026-12-21T15:00:00.000Z',
+    canceladoAt: null,
+    productos: [{ catalogoId: '6767d000c2b4e8a1d4f00001', nombre: 'Termo', cantidad: 2, precio: 80000, subtotal: 160000 }],
+    unidades: 2,
+    monto: 160000,
+    fulfillment: 7500,
+    saldo: 152500,
+    pago: 'porPagar',
+    pagadoAt: null,
+    ...overrides,
+  }
+}
+
+export function makeResumenProveedor(overrides: Partial<ResumenProveedor> = {}): ResumenProveedor {
+  return {
+    proveedor: { _id: ids.PROVEEDOR, nombre: 'Distribuidora Sur', contacto: '0981 123 456', activo: true },
+    fulfillment: { porPedido: 7500, porDefecto: 7500, personalizado: false },
+    pedidos: { total: 4, enCurso: 1, entregados: 2, cancelados: 1, noRecibidos: 0 },
+    enCurso: { unidades: 1, monto: 80000 },
+    entregado: { unidades: 3, monto: 240000, fulfillment: 15000, neto: 225000, costo: 150000, ganancia: 75000, unidadesSinCosto: 0 },
+    ...overrides,
+  }
+}
+
+export function makeSaldosProveedores(overrides: Partial<SaldosProveedores> = {}): SaldosProveedores {
+  return {
+    datos: [
+      { proveedorId: ids.PROVEEDOR, nombre: 'Distribuidora Sur', contacto: '0981 123 456', pedidos: 1, monto: 160000, fulfillment: 7500, saldo: 152500, porRendir: { pedidos: 0, saldo: 0 } },
+    ],
+    totales: { pedidos: 1, aPagar: 152500, aCobrar: 0, porRendir: { pedidos: 0, saldo: 0 } },
+    hasta: '2026-12-28T18:00:00.000Z',
+    liquidado: false,
     ...overrides,
   }
 }

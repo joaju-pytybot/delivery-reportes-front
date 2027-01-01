@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { finDiaExclusivoISO, formatGs, inicioDiaISO, inicioMes, parseEntero, sinDecimales, toISODate } from './format'
+import { finDiaExclusivoISO, formatFechaCorta, formatGs, formatGsCorto, inicioDiaISO, inicioMes, parseEntero, sinDecimales, toISODate } from './format'
 
 describe('formatGs', () => {
   it('usa punto como separador de miles, también con 4 dígitos', () => {
@@ -10,6 +10,14 @@ describe('formatGs', () => {
 
   it('muestra importes negativos (a rendir puede ser negativo)', () => {
     expect(formatGs(-25000)).toMatch(/^[-−]25\.000 Gs$/)
+  })
+})
+
+describe('formatos cortos para tablas', () => {
+  it('usa el símbolo ₲ y el año con dos dígitos, en hora de Paraguay', () => {
+    expect(formatGsCorto(109000)).toBe('109.000₲')
+    expect(formatFechaCorta('2026-12-29T02:00:00.000Z')).toBe('28/12/26')
+    expect(formatFechaCorta(null)).toBe('—')
   })
 })
 

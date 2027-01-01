@@ -6,9 +6,11 @@ import { useUsuario } from '@/features/auth/useAuth'
 import { ApiError, getErrorMessage } from '@/lib/api/client'
 import { usePedido } from '../api'
 import { AccionesPedido } from '../components/AccionesPedido'
+import { AvisoEnRevision } from '../components/AvisosDuplicado'
 import { BoletaSection } from '../components/Boleta'
 import { PedidoDetalle, TelLink } from '../components/PedidoDetalle'
 import { codigoPedido } from '../numero'
+import { estadoVisible } from '../types'
 
 interface Props {
   /** Ruta del listado al que vuelve, p. ej. /pedidos, /entregas o /admin/pedidos. */
@@ -49,6 +51,7 @@ export function PedidoDetallePage({ basePath, backLabel }: Props) {
     <>
       {volver}
       <PageHeader title={pedido.nombreCliente} description={`Pedido ${codigoPedido(pedido)} · ${pedido.zonaNombre}`} />
+      {estadoVisible(pedido) === 'EN_REVISION' && <AvisoEnRevision esAdmin={esAdmin} />}
       <PedidoDetalle
         pedido={pedido}
         esAdmin={esAdmin}

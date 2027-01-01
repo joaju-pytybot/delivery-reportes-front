@@ -166,7 +166,9 @@ describe('delivery toma un pedido (CU-07)', () => {
   it('si lo reasignaron (409), avisa y refresca la lista', async () => {
     let listados = 0
     server.use(
-      http.get(`${API}/pedidos`, () => {
+      http.get(`${API}/pedidos`, ({ request }) => {
+        // El contador de entregados usa el mismo endpoint y puede llegar antes que la lista.
+        if (new URL(request.url).searchParams.get('estado') !== 'INICIADO') return HttpResponse.json(paginated([]))
         listados++
         return HttpResponse.json(paginated(listados === 1 ? [asignado()] : []))
       }),
@@ -211,9 +213,10 @@ describe('delivery toma un pedido (CU-07)', () => {
     expect(await screen.findByRole('button', { name: /Marcar como entregado/ })).toBeInTheDocument()
   })
 
-  it('cada pestaña pide su estado, y Cancelados lista los cancelados sin acciones', async () => {
+  it('cada pestaña pide su estado, y Cancelados lista los cancelados y no recibidos sin acciones', async () => {
     const estados: (string | null)[] = []
     const cancelado = makePedido({ estado: 'CANCELADO', repartidorId: makeUsuario('REPARTIDOR')._id, canceladoAt: '2026-11-16T15:00:00.000Z' })
+    const noRecibido = { ...cancelado, _id: '6737c000c2b4e8a1d4f00102', nombreCliente: 'Rosa Vera', noRecibidoAt: '2026-11-16T15:00:00.000Z' }
     server.use(
       http.get(`${API}/pedidos`, ({ request }) => {
         const params = new URL(request.url).searchParams
@@ -221,7 +224,7 @@ describe('delivery toma un pedido (CU-07)', () => {
         if (params.get('limite') !== '1') estados.push(params.get('estado'))
         // Nunca pide los sin asignar: el delivery solo ve lo suyo.
         expect(params.get('sinAsignar')).toBeNull()
-        return HttpResponse.json(paginated(params.get('estado') === 'CANCELADO' ? [cancelado] : []))
+        return HttpResponse.json(paginated(params.get('estado') === 'CANCELADO' ? [cancelado, noRecibido] : []))
       }),
     )
     const { user } = renderApp('/entregas?tab=disponibles', { usuario: makeUsuario('REPARTIDOR') })
@@ -237,6 +240,7 @@ describe('delivery toma un pedido (CU-07)', () => {
     expect(within(card).getByText(/no se cobra/)).toBeInTheDocument()
     expect(within(card).queryByText('Cobrar al cliente')).not.toBeInTheDocument()
     expect(within(card).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(screen.getByText('Rosa Vera').closest('li')!).getByText('No recibido')).toBeInTheDocument()
     expect(estados).toEqual(['INICIADO', 'CANCELADO'])
   })
 })
@@ -399,9 +403,9 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
   })
 
   it.each([
-    ['contraentrega', false, /Cobro contraentrega/, /Transferencia al vendedor/],
-    ['transferencia al vendedor', true, /Transferencia al vendedor/, /Cobro contraentrega/],
-  ])('al entregar viene marcado lo que cargó el vendedor (%s) y lo manda en el body (CU-08)', async (_caso, pagoDirectoVendedor, marcada, otra) => {
+    ['contraentrega', false, ['Cobro contraentrega']],
+    ['transferencia al vendedor', true, ['Cobro contraentrega', 'Transferencia al vendedor']],
+  ])('al entregar viene marcado lo que cargó el vendedor (%s) y lo manda en el body (CU-08)', async (_caso, pagoDirectoVendedor, opciones) => {
     const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id, tomadoAt: '2026-11-15T22:00:00.000Z', pagoDirectoVendedor, montoTotal: pagoDirectoVendedor ? 0 : 350000 })
     let body: unknown
     server.use(
@@ -415,8 +419,11 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
 
     await user.click(await screen.findByRole('button', { name: /Marcar como entregado/ }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByRole('radio', { name: marcada })).toBeChecked()
-    expect(within(dialog).getByRole('radio', { name: otra })).not.toBeChecked()
+    // La transferencia solo se ofrece si el pedido ya la tenía.
+    const radios = within(dialog).getAllByRole('radio')
+    expect(radios).toHaveLength(opciones.length)
+    opciones.forEach((nombre, i) => expect(radios[i]).toHaveAccessibleName(expect.stringContaining(nombre)))
+    expect(radios.at(-1)).toBeChecked()
     await user.click(within(dialog).getByRole('button', { name: 'Sí, fue entregado' }))
 
     expect(await screen.findByText(/marcado como entregado/)).toBeInTheDocument()
@@ -476,7 +483,10 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
     expect(body).toEqual({ montoTransferencia: 150000 })
   })
 
-  it('el delivery cancela un pedido que tomó (el cliente no atiende)', async () => {
+  it.each([
+    ['de la lista', 'El cliente no responde', 'El cliente no responde'],
+    ['escrito en "Otro"', 'Otro', 'Se rompió la moto'],
+  ])('el delivery cancela un pedido que tomó sin haber ido, con un motivo %s', async (_caso, opcion, enviado) => {
     const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id, numero: 72 })
     let cancelado = false
     let body: unknown
@@ -485,28 +495,81 @@ describe('pedidos asignados (CU-07, CU-12, CU-13)', () => {
       http.post(`${API}/pedidos/:id/cancelar`, async ({ request }) => {
         body = await request.json()
         cancelado = true
-        return HttpResponse.json({ ...tomado, estado: 'CANCELADO', canceladoAt: '2026-11-15T23:00:00.000Z', motivoCancelacion: 'El cliente no atiende' })
+        return HttpResponse.json({ ...tomado, estado: 'CANCELADO', canceladoAt: '2026-11-15T23:00:00.000Z', motivoCancelacion: enviado })
       }),
     )
     const { user } = renderApp('/entregas?tab=pendientes', { usuario: delivery })
 
-    await user.click(await screen.findByRole('button', { name: 'Cancelar pedido' }))
+    await user.click(await screen.findByRole('button', { name: 'No se pudo entregar' }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('¿Cancelar el pedido #72?')).toBeInTheDocument()
-    expect(within(dialog).getByText(/coordiná con el vendedor para devolverlo/)).toBeInTheDocument()
+    expect(within(dialog).getByText('No se pudo entregar el pedido #72')).toBeInTheDocument()
+    expect(within(dialog).getByText(/Coordiná con el vendedor para devolverle el paquete/)).toBeInTheDocument()
+    // CU-34: primero dice si fue; hasta entonces no hay motivo que elegir.
+    expect(within(dialog).queryByLabelText('Motivo')).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('radio', { name: /No llegué a ir/ }))
     const confirmar = within(dialog).getByRole('button', { name: 'Cancelar pedido' })
     // CU-25: sin motivo (o solo espacios) no se puede confirmar.
     expect(confirmar).toBeDisabled()
-    const motivo = within(dialog).getByLabelText('Motivo')
-    await user.type(motivo, '   ')
-    expect(confirmar).toBeDisabled()
-    await user.type(motivo, 'El cliente no atiende ')
-    expect(within(dialog).getByText(/25\/500/)).toBeInTheDocument()
+    expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument()
+    await user.selectOptions(within(dialog).getByLabelText('Motivo'), opcion)
+    if (opcion === 'Otro') {
+      const texto = within(dialog).getByLabelText('Escribí el motivo')
+      expect(texto).toHaveFocus()
+      await user.type(texto, '   ')
+      expect(confirmar).toBeDisabled()
+      await user.type(texto, `${enviado} `)
+      expect(within(dialog).getByText('21/500')).toBeInTheDocument()
+    } else {
+      expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument()
+    }
     await user.click(confirmar)
 
     expect(await screen.findByText('Pedido #72 cancelado.')).toBeInTheDocument()
     expect(cancelado).toBe(true)
-    expect(body).toEqual({ motivo: 'El cliente no atiende' })
+    expect(body).toEqual({ motivo: enviado })
+  })
+
+  it('el delivery fue y no se lo recibieron: queda como No recibido, sin mostrarle el monto del envío (CU-34)', async () => {
+    const tomado = makePedido({ estado: 'TOMADO', repartidorId: delivery._id, numero: 72 })
+    let body: unknown
+    server.use(
+      http.get(`${API}/pedidos`, () => HttpResponse.json(paginated(body ? [] : [tomado]))),
+      http.post(`${API}/pedidos/:id/cancelar`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ ...tomado, estado: 'CANCELADO', canceladoAt: '2026-11-15T23:00:00.000Z', noRecibidoAt: '2026-11-15T23:00:00.000Z' })
+      }),
+    )
+    const { user } = renderApp('/entregas?tab=pendientes', { usuario: delivery })
+
+    await user.click(await screen.findByRole('button', { name: 'No se pudo entregar' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('radio', { name: /Sí, hice el viaje/ }))
+    expect(within(dialog).queryByText(/Gs/)).not.toBeInTheDocument()
+    const confirmar = within(dialog).getByRole('button', { name: 'Marcar como no recibido' })
+    expect(confirmar).toBeDisabled()
+    await user.selectOptions(within(dialog).getByLabelText('Motivo'), 'El cliente no quiso recibir el pedido')
+    // Cambiar la respuesta borra el motivo elegido: es de la otra lista.
+    await user.click(within(dialog).getByRole('radio', { name: /No llegué a ir/ }))
+    expect(within(dialog).getByLabelText('Motivo')).toHaveValue('')
+    await user.click(within(dialog).getByRole('radio', { name: /Sí, hice el viaje/ }))
+    await user.selectOptions(within(dialog).getByLabelText('Motivo'), 'El cliente no quiso recibir el pedido')
+    await user.click(confirmar)
+
+    expect(await screen.findByText('Pedido #72 marcado como no recibido.')).toBeInTheDocument()
+    expect(body).toEqual({ motivo: 'El cliente no quiso recibir el pedido', viajeHecho: true })
+  })
+
+  it('el vendedor ve por qué no se recibió y que debe solo el envío (CU-34)', async () => {
+    const noRecibido = makePedido({
+      estado: 'CANCELADO', repartidorId: delivery._id, canceladoAt: '2026-11-15T23:00:00.000Z', noRecibidoAt: '2026-11-15T23:00:00.000Z',
+      motivoCancelacion: 'El cliente no quiso recibir el pedido', canceladoPor: delivery._id, canceladoPorNombre: 'Juan Delivery',
+    })
+    server.use(http.get(`${API}/pedidos/:id`, () => HttpResponse.json(noRecibido)))
+    renderApp(`/pedidos/${noRecibido._id}`, { usuario: makeUsuario('VENDEDOR') })
+    expect(await screen.findByText('Por qué no se recibió')).toBeInTheDocument()
+    expect(screen.getByText('Lo marcó: Juan Delivery')).toBeInTheDocument()
+    expect(screen.getByText('Debe el vendedor').closest('div')).toHaveTextContent('40.000 Gs')
+    expect(screen.queryByText('A rendir')).not.toBeInTheDocument()
   })
 
   it('el detalle de un cancelado muestra el motivo y quién canceló, o "Sin motivo registrado" en los viejos', async () => {
@@ -765,7 +828,7 @@ describe('rendición de los deliverys (CU-18)', () => {
     const { user } = renderApp(`/admin/pedidos?estado=ENTREGADO&rendido=false&repartidorId=${delivery._id}`, { usuario: makeUsuario('ADMIN') })
 
     expect(await screen.findAllByText('#81')).not.toHaveLength(0)
-    expect(screen.getAllByText('Rendido 12/12/2026')).not.toHaveLength(0)
+    expect(screen.getAllByText('Rendido 12/12/26')).not.toHaveLength(0)
     expect(query?.get('rendido')).toBe('false')
     expect(screen.getByLabelText('Rendición')).toHaveValue('false')
     await user.click(screen.getByRole('checkbox', { name: 'Seleccionar todos los pedidos de la página' }))
@@ -924,10 +987,13 @@ describe('importes de un pedido del catálogo (CU-22)', () => {
     )
     const { user } = renderApp('/pedidos/nuevo', { usuario: makeUsuario('VENDEDOR') })
 
+    // Sin productos ni zona todavía no hay importe que mostrar.
+    expect(await screen.findByText('El delivery le cobra el total al cliente al entregar.')).toBeInTheDocument()
     await user.type(await screen.findByLabelText('Nombre del cliente'), 'SR. LIMMO PIPO')
     await user.type(screen.getByLabelText('Contacto'), '0981 222 333')
     await user.selectOptions(screen.getByLabelText('Zona de entrega'), zona._id)
     await agregarRemera(user)
+    expect(screen.getByText('El delivery le cobra 83.000 Gs al cliente al entregar.')).toBeInTheDocument()
     expect(screen.getByLabelText('Precio de venta')).toHaveValue('45.000')
     expect(screen.getByLabelText('Tu costo')).toHaveValue('30.000')
     const resumen = screen.getByText('Resumen').closest('div')!.parentElement!
@@ -936,20 +1002,16 @@ describe('importes de un pedido del catálogo (CU-22)', () => {
     expect(within(resumen).getByText('15.000 Gs')).toBeInTheDocument()
 
     await user.type(screen.getByLabelText(/Entrega: dirección o link/), 'Av. Principal 123, Luque')
-    await user.click(screen.getByRole('radio', { name: /Transferencia al vendedor/ }))
-    expect(within(resumen).getByText('-38.000 Gs')).toBeInTheDocument()
-    // Pago mixto: 20.000 por transferencia al vendedor, el delivery cobra 63.000 (83.000 − 20.000) y a rendir queda 63.000 − 38.000.
-    await user.click(screen.getByRole('radio', { name: /Pago mixto/ }))
-    await user.type(screen.getByLabelText('Transferido al vendedor'), '20000')
-    expect(screen.getByText('El delivery cobra en efectivo: 63.000 Gs')).toBeInTheDocument()
-    expect(within(resumen).getByText('25.000 Gs')).toBeInTheDocument()
+    // Solo se ofrece contraentrega: la transferencia y el pago mixto quedaron para los pedidos que ya los tenían.
+    expect(screen.getByRole('radio', { name: /Cobro contraentrega/ })).toBeChecked()
+    expect(screen.queryByRole('radio', { name: /Transferencia al vendedor|Pago mixto/ })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Crear pedido' }))
 
     expect(await screen.findByText(/Pedido #62 creado/)).toBeInTheDocument()
     expect(body).toMatchObject({
       productos: [{ catalogoId: remera._id, varianteId: remera.variantes[0]._id, cantidad: 1, precioUnitario: 45000 }],
-      montoTransferencia: 20000,
     })
+    expect(body).not.toHaveProperty('montoTransferencia')
     expect(body).not.toHaveProperty('pagoDirectoVendedor')
     expect(body).not.toHaveProperty('vendedorId')
   })
@@ -1033,5 +1095,25 @@ describe('boleta de depósito (CU-17)', () => {
     renderApp(`/entregas/${pedido._id}`, { usuario: delivery })
     expect(await screen.findByRole('button', { name: /Marcar como entregado/ })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Boleta de depósito' })).not.toBeInTheDocument()
+  })
+})
+
+describe('forma de cobro al editar', () => {
+  it.each([
+    ['contraentrega', {}, 1],
+    ['pago mixto', { montoTransferencia: 100000, montoTotal: 250000 }, 2],
+  ])('un pedido con %s solo ofrece contraentrega y lo que ya tenía', async (_caso, cobro, cantidad) => {
+    const pedido = makePedido(cobro)
+    server.use(
+      http.get(`${API}/pedidos/:id`, () => HttpResponse.json(pedido)),
+      http.get(`${API}/zonas`, () => HttpResponse.json(paginated([makeZona()]))),
+    )
+    const { user } = renderApp(`/admin/pedidos/${pedido._id}/editar`, { usuario: makeUsuario('ADMIN') })
+    const contraentrega = await screen.findByRole('radio', { name: /Cobro contraentrega/ })
+    const grupo = within(screen.getByRole('group', { name: '¿Cómo paga el cliente?' }))
+    expect(grupo.getAllByRole('radio')).toHaveLength(cantidad)
+    // Pasarlo a contraentrega no hace desaparecer la opción guardada: se puede volver atrás.
+    await user.click(contraentrega)
+    expect(grupo.getAllByRole('radio')).toHaveLength(cantidad)
   })
 })

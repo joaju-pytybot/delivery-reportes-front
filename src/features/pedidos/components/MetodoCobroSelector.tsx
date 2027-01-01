@@ -8,6 +8,8 @@ interface Props {
   total: number
   value: MetodoCobro | null
   onChange: (metodo: MetodoCobro) => void
+  /** El método con el que ya está guardado el pedido: si no es contraentrega, se sigue ofreciendo. */
+  metodoGuardado?: MetodoCobro
   /** En un pago mixto: cuánto le transfirió el cliente al vendedor (NaN = vacío). */
   transferencia: number
   onTransferenciaChange: (monto: number) => void
@@ -19,15 +21,20 @@ interface Props {
   name?: string
 }
 
-/** Cómo pagó el cliente: contraentrega, todo por transferencia al vendedor o mixto (una parte transferida y el resto en efectivo). */
-export function MetodoCobroSelector({ total, value, onChange, transferencia, onTransferenciaChange, contexto, errorMonto, disabled, name = 'metodoCobro' }: Props) {
+/**
+ * Cómo pagó el cliente. Solo se ofrece contraentrega; la transferencia al vendedor y el pago mixto aparecen
+ * únicamente en los pedidos que ya los tenían, para no cobrarle de nuevo a quien ya pagó.
+ */
+export function MetodoCobroSelector({ total, value, onChange, metodoGuardado, transferencia, onTransferenciaChange, contexto, errorMonto, disabled, name = 'metodoCobro' }: Props) {
   const montoId = useId()
   const entrega = contexto === 'entrega'
   const efectivo = total - Math.min(Math.max(Number.isFinite(transferencia) ? transferencia : 0, 0), total)
-  const opciones: Array<{ metodo: MetodoCobro; ayuda: string }> = [
+  // Al empezar a cargar el pedido todavía no hay importe: "0 Gs" confundiría.
+  const importe = total > 0 ? formatGs(total) : 'el total'
+  const todas: Array<{ metodo: MetodoCobro; ayuda: string }> = [
     {
       metodo: 'CONTRAENTREGA',
-      ayuda: entrega ? `Le cobré ${formatGs(total)} al cliente al entregar.` : `El delivery le cobra ${formatGs(total)} al cliente al entregar.`,
+      ayuda: entrega ? `Le cobré ${importe} al cliente al entregar.` : `El delivery le cobra ${importe} al cliente al entregar.`,
     },
     {
       metodo: 'TRANSFERENCIA_VENDEDOR',
@@ -38,6 +45,7 @@ export function MetodoCobroSelector({ total, value, onChange, transferencia, onT
       ayuda: entrega ? 'Una parte se la transfirió al vendedor y el resto me lo pagó en efectivo.' : 'Le transfiere una parte al vendedor y el resto se lo paga en efectivo al delivery.',
     },
   ]
+  const opciones = todas.filter(({ metodo }) => metodo === 'CONTRAENTREGA' || metodo === metodoGuardado)
   const error = value === 'MIXTO' ? (errorMonto ?? (Number.isNaN(transferencia) ? null : errorTransferencia(transferencia, total))) : null
 
   return (

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Button } from '@/components/ui/Button'
+import { Button, ButtonLink } from '@/components/ui/Button'
 import { Badge, Card, EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
 import { cn } from '@/components/ui/cn'
 import { Icon } from '@/components/ui/Icon'
@@ -29,7 +29,7 @@ const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno
 const enlacePendientes = (repartidorId: string) => `/admin/pedidos?${new URLSearchParams({ estado: 'ENTREGADO', rendido: 'false', repartidorId })}`
 
 /** CU-28: envíos del tercerizado que todavía no se le pagaron. */
-const enlacePorPagar = (repartidorId: string) => `/admin/pedidos?${new URLSearchParams({ estado: 'ENTREGADO', envioPagado: 'false', repartidorId })}`
+const enlacePorPagar = (repartidorId: string) => `/admin/pedidos?${new URLSearchParams({ envioPagado: 'false', repartidorId })}`
 
 /** CU-14: carga de trabajo de cada delivery por zona, de más a menos pedidos en curso. */
 export function DeliverysPage() {
@@ -44,6 +44,11 @@ export function DeliverysPage() {
       <PageHeader
         title="Deliverys"
         description='Pedidos en curso de cada delivery (asignados sin retirar + tomados) y lo que le falta rendir. A los tercerizados se les paga por envío. Tocá un número para ver el listado.'
+        actions={
+          <ButtonLink to="/admin/deliverys/pagos" variant="secondary" className="whitespace-nowrap">
+            Pagos a tercerizados
+          </ButtonLink>
+        }
       />
       {query.isPending ? (
         <PageLoader />
@@ -192,6 +197,13 @@ function PendientePagar({ delivery, onPagar }: { delivery: CargaDelivery; onPaga
           Marcar como pagado<span className="sr-only"> ({delivery.nombre})</span>
         </Button>
       )}
+      <Link
+        to={`/admin/deliverys/pagos?${new URLSearchParams({ repartidorId: delivery.repartidorId })}`}
+        className="w-full text-sm font-semibold text-azul underline-offset-2 hover:underline"
+        aria-label={`Ver desglose de los pagos a ${delivery.nombre}`}
+      >
+        Ver desglose
+      </Link>
       {sinTarifa > 0 && (
         <p className="w-full text-xs text-cafe">
           {plural(sinTarifa, 'pedido no suma', 'pedidos no suman')}: falta la tarifa de tercerizado en su{' '}

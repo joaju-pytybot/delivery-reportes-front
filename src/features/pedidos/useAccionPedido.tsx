@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog, Dialog } from '@/components/ui/Dialog'
-import { Field, Textarea } from '@/components/ui/Field'
 import { useToast } from '@/components/ui/useToast'
 import { ApiError, getErrorMessage } from '@/lib/api/client'
 import { formatGs } from '@/lib/format'
 import { useTransicionPedido, type Transicion } from './api'
-import { MAX_MOTIVO } from './cancelacion'
+import { esMotivoPredefinido, MAX_MOTIVO, MOTIVOS_NO_RECIBIDO } from './cancelacion'
 import { cobroToPayload, errorTransferencia, metodoCobro, totalCliente, type MetodoCobro } from './cobro'
 import { MetodoCobroSelector } from './components/MetodoCobroSelector'
+import { MotivoCancelacionField } from './components/MotivoCancelacionField'
+import { ViajeField } from './components/ViajeField'
 import { codigoPedido } from './numero'
 import type { Pedido } from './types'
 
@@ -43,12 +44,9 @@ const copy: Record<Transicion, { titulo: (pedido: Pedido) => string; descripcion
   },
   cancelar: {
     titulo: (pedido) => `¿Cancelar el pedido ${codigoPedido(pedido)}?`,
-    descripcion: (pedido) =>
-      pedido.estado === 'TOMADO'
-        ? 'El pedido no se va a entregar. Si ya retiraste el paquete, coordiná con el vendedor para devolverlo. Esta acción no se puede deshacer.'
-        : 'El pedido no se va a entregar y deja de estar en curso. Esta acción no se puede deshacer.',
+    descripcion: () => 'El pedido no se va a entregar y deja de estar en curso. Esta acción no se puede deshacer.',
     confirmar: 'Cancelar pedido',
-    exito: (pedido) => `Pedido ${codigoPedido(pedido)} cancelado.`,
+    exito: (pedido) => `Pedido ${codigoPedido(pedido)} ${pedido.noRecibidoAt ? 'marcado como no recibido' : 'cancelado'}.`,
     conflicto: 'El pedido ya no se puede cancelar: cambió de estado o fue reasignado.',
     tone: 'danger',
   },
@@ -64,14 +62,18 @@ export function useAccionPedido() {
   const [transferencia, setTransferencia] = useState(Number.NaN)
   // CU-25: cancelar exige un motivo (1–500, se recorta) en los tres roles.
   const [motivo, setMotivo] = useState('')
+  // CU-34: con el pedido tomado, si el delivery llegó a ir. Sin elegir hasta que responda: decide quién paga el envío.
+  const [viaje, setViaje] = useState<boolean | null>(null)
   function pedir(pedido: Pedido, accion: Transicion) {
     setMetodo(accion === 'entregar' ? metodoCobro(pedido) : null)
     setMotivo('')
+    setViaje(null)
     setTransferencia(pedido.montoTransferencia && !pedido.pagoDirectoVendedor ? pedido.montoTransferencia : Number.NaN)
     setPendiente({ pedido, accion })
   }
   const montoInvalido = Boolean(pendiente && metodo === 'MIXTO' && errorTransferencia(transferencia, totalCliente(pendiente.pedido)))
-  const motivoListo = motivo.trim().length > 0 && motivo.length <= MAX_MOTIVO
+  const preguntaViaje = pendiente?.accion === 'cancelar' && pendiente.pedido.estado === 'TOMADO'
+  const motivoListo = (!preguntaViaje || viaje !== null) && motivo.trim().length > 0 && motivo.length <= MAX_MOTIVO
 
   function ejecutar() {
     if (!pendiente) return
@@ -79,7 +81,7 @@ export function useAccionPedido() {
     if (accion === 'entregar' && (!metodo || montoInvalido)) return
     if (accion === 'cancelar' && !motivoListo) return
     const body =
-      accion === 'entregar' && metodo ? cobroToPayload(metodo, transferencia) : accion === 'cancelar' ? { motivo: motivo.trim() } : undefined
+      accion === 'entregar' && metodo ? cobroToPayload(metodo, transferencia) : accion === 'cancelar' ? { motivo: motivo.trim(), ...(preguntaViaje && viaje ? { viajeHecho: true as const } : {}) } : undefined
     mutation.mutate(
       { id: pedido._id, accion, body },
       {
@@ -91,6 +93,12 @@ export function useAccionPedido() {
         onSettled: () => setPendiente(null),
       },
     )
+  }
+
+  function elegirViaje(hecho: boolean) {
+    setViaje(hecho)
+    // Cada respuesta tiene su lista de motivos; lo escrito a mano se conserva.
+    if (esMotivoPredefinido(motivo)) setMotivo('')
   }
 
   const cerrar = () => !mutation.isPending && setPendiente(null)
@@ -117,6 +125,7 @@ export function useAccionPedido() {
         total={totalCliente(pendiente.pedido)}
         value={metodo}
         onChange={setMetodo}
+        metodoGuardado={metodoCobro(pendiente.pedido)}
         transferencia={transferencia}
         onTransferenciaChange={setTransferencia}
         disabled={mutation.isPending}
@@ -125,8 +134,12 @@ export function useAccionPedido() {
   ) : pendiente && pendiente.accion === 'cancelar' ? (
     <Dialog
       open
-      title={copy.cancelar.titulo(pendiente.pedido)}
-      description={copy.cancelar.descripcion(pendiente.pedido)}
+      title={preguntaViaje ? `No se pudo entregar el pedido ${codigoPedido(pendiente.pedido)}` : copy.cancelar.titulo(pendiente.pedido)}
+      description={
+        preguntaViaje
+          ? 'Contanos qué pasó. Coordiná con el vendedor para devolverle el paquete. Esta acción no se puede deshacer.'
+          : copy.cancelar.descripcion(pendiente.pedido)
+      }
       onClose={cerrar}
       footer={
         <>
@@ -134,24 +147,27 @@ export function useAccionPedido() {
             Volver
           </Button>
           <Button variant="danger" onClick={ejecutar} loading={mutation.isPending} disabled={!motivoListo}>
-            {copy.cancelar.confirmar}
+            {preguntaViaje && viaje ? 'Marcar como no recibido' : copy.cancelar.confirmar}
           </Button>
         </>
       }
     >
-      <Field label="Motivo" hint={`${motivo.length}/${MAX_MOTIVO} · Lo ven el vendedor, el delivery y el administrador.`}>
-        {(a11y) => (
-          <Textarea
-            {...a11y}
-            value={motivo}
-            onChange={(event) => setMotivo(event.target.value)}
-            maxLength={MAX_MOTIVO}
-            placeholder="Ej.: el cliente no atiende"
-            disabled={mutation.isPending}
-            autoFocus
-          />
-        )}
-      </Field>
+      {preguntaViaje ? (
+        <div className="space-y-4">
+          <ViajeField value={viaje} onChange={elegirViaje} disabled={mutation.isPending} />
+          {viaje !== null && (
+            <MotivoCancelacionField
+              key={String(viaje)}
+              motivos={viaje ? MOTIVOS_NO_RECIBIDO : undefined}
+              value={motivo}
+              onChange={setMotivo}
+              disabled={mutation.isPending}
+            />
+          )}
+        </div>
+      ) : (
+        <MotivoCancelacionField value={motivo} onChange={setMotivo} disabled={mutation.isPending} autoFocus />
+      )}
     </Dialog>
   ) : pendiente && (
     <ConfirmDialog

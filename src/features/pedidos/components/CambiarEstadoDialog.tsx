@@ -7,10 +7,11 @@ import { useToast } from '@/components/ui/useToast'
 import { ApiError, getErrorMessage } from '@/lib/api/client'
 import { toISODate } from '@/lib/format'
 import { useCambiarEstado } from '../api'
-import { MAX_MOTIVO } from '../cancelacion'
-import { consecuencias, opcionesEstado } from '../cambioEstado'
+import { esMotivoPredefinido, MAX_MOTIVO, MOTIVOS_NO_RECIBIDO } from '../cancelacion'
+import { cambioEstadoBody, consecuencias, opcionesEstado, type Destino } from '../cambioEstado'
 import { codigoPedido } from '../numero'
-import { etiquetaEstado, type Estado, type Pedido } from '../types'
+import { etiquetaEstado, type Pedido } from '../types'
+import { MotivoCancelacionField } from './MotivoCancelacionField'
 
 /**
  * CU-26: el admin pasa el pedido a cualquier estado para corregir un error, con el motivo. Antes de
@@ -22,12 +23,13 @@ export function CambiarEstadoDialog({ pedido, onClose }: { pedido: Pedido; onClo
   const opciones = opcionesEstado(pedido)
   const hoy = toISODate()
   const fechaActual = pedido.entregadoAt ? toISODate(pedido.entregadoAt) : hoy
-  const [estado, setEstado] = useState<Estado | ''>('')
+  const [estado, setEstado] = useState<Destino | ''>('')
   const [fecha, setFecha] = useState(hoy)
   const [motivo, setMotivo] = useState('')
 
   const opcion = opciones.find((item) => item.estado === estado)
   const entregado = estado === 'ENTREGADO'
+  const cancela = estado === 'CANCELADO' || estado === 'NO_RECIBIDO'
   const corrigiendo = entregado && pedido.estado === 'ENTREGADO'
   const errorFecha = !entregado
     ? undefined
@@ -43,15 +45,17 @@ export function CambiarEstadoDialog({ pedido, onClose }: { pedido: Pedido; onClo
   // Entregado hoy: sin fecha, y el servidor pone la hora exacta. Al corregir, la fecha es lo que cambia.
   const conFecha = entregado && (corrigiendo || fecha !== hoy)
 
-  function elegir(valor: Estado | '') {
+  function elegir(valor: Destino | '') {
     setEstado(valor)
+    // Un motivo elegido de una lista no sirve para otro estado; lo escrito a mano se conserva.
+    if (valor !== estado && esMotivoPredefinido(motivo)) setMotivo('')
     if (valor === 'ENTREGADO') setFecha(pedido.estado === 'ENTREGADO' ? fechaActual : hoy)
   }
 
   function confirmar() {
     if (!listo || !estado) return
     cambiar.mutate(
-      { id: pedido._id, body: { estado, motivo: motivo.trim(), ...(conFecha ? { fecha } : {}) } },
+      { id: pedido._id, body: { ...cambioEstadoBody(pedido, estado), motivo: motivo.trim(), ...(conFecha ? { fecha } : {}) } },
       {
         onSuccess: (actualizado) => {
           toast.success(
@@ -84,7 +88,7 @@ export function CambiarEstadoDialog({ pedido, onClose }: { pedido: Pedido; onClo
           <Button variant="secondary" onClick={cerrar} disabled={cambiar.isPending}>
             Volver
           </Button>
-          <Button variant={estado === 'CANCELADO' ? 'danger' : 'primary'} onClick={confirmar} loading={cambiar.isPending} disabled={!listo}>
+          <Button variant={cancela ? 'danger' : 'primary'} onClick={confirmar} loading={cambiar.isPending} disabled={!listo}>
             {corrigiendo ? 'Corregir fecha' : 'Cambiar estado'}
           </Button>
         </>
@@ -93,10 +97,10 @@ export function CambiarEstadoDialog({ pedido, onClose }: { pedido: Pedido; onClo
       <div className="space-y-4">
         <Field
           label="Nuevo estado"
-          hint={!pedido.repartidorId ? 'Para pasarlo a Tomado o Entregado, primero asigná un delivery.' : undefined}
+          hint={!pedido.repartidorId ? 'Para pasarlo a Tomado, Entregado o No recibido, primero asigná un delivery.' : undefined}
         >
           {(a11y) => (
-            <Select {...a11y} value={estado} onChange={(event) => elegir(event.target.value as Estado | '')} disabled={cambiar.isPending}>
+            <Select {...a11y} value={estado} onChange={(event) => elegir(event.target.value as Destino | '')} disabled={cambiar.isPending}>
               <option value="">Elegí un estado</option>
               {opciones.map((item) => (
                 <option key={item.estado} value={item.estado} disabled={Boolean(item.bloqueo)}>
@@ -129,23 +133,25 @@ export function CambiarEstadoDialog({ pedido, onClose }: { pedido: Pedido; onClo
           </div>
         )}
 
-        <Field
-          label="Motivo"
-          hint={`${motivo.length}/${MAX_MOTIVO} · ${
-            estado === 'CANCELADO' ? 'Lo ven el vendedor, el delivery y el administrador.' : 'Queda en el historial del pedido; solo lo ven los administradores.'
-          }`}
-        >
-          {(a11y) => (
-            <Textarea
-              {...a11y}
-              value={motivo}
-              onChange={(event) => setMotivo(event.target.value)}
-              maxLength={MAX_MOTIVO}
-              placeholder="Ej.: se marcó entregado por error"
-              disabled={cambiar.isPending}
-            />
-          )}
-        </Field>
+        {cancela ? (
+          <MotivoCancelacionField key={estado} motivos={estado === 'NO_RECIBIDO' ? MOTIVOS_NO_RECIBIDO : undefined} value={motivo} onChange={setMotivo} disabled={cambiar.isPending} />
+        ) : (
+          <Field
+            label="Motivo"
+            hint={`${motivo.length}/${MAX_MOTIVO} · Queda en el historial del pedido; solo lo ven los administradores.`}
+          >
+            {(a11y) => (
+              <Textarea
+                {...a11y}
+                value={motivo}
+                onChange={(event) => setMotivo(event.target.value)}
+                maxLength={MAX_MOTIVO}
+                placeholder="Ej.: se marcó entregado por error"
+                disabled={cambiar.isPending}
+              />
+            )}
+          </Field>
+        )}
       </div>
     </Dialog>
   )

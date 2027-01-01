@@ -125,7 +125,7 @@ export function EntregaCard({ pedido, usuario, onAccion, cargando }: Props) {
         )}
         {puede.cancelar && (
           <Button block variant="danger" disabled={cargando} onClick={() => onAccion('cancelar')}>
-            Cancelar pedido
+            {pedido.estado === 'TOMADO' ? 'No se pudo entregar' : 'Cancelar pedido'}
           </Button>
         )}
         {puede.subirBoleta && (

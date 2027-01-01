@@ -2,29 +2,37 @@ export const ESTADOS = ['INICIADO', 'TOMADO', 'ENTREGADO', 'CANCELADO'] as const
 export type Estado = (typeof ESTADOS)[number]
 
 /**
- * Lo que ve el usuario. La API guarda INICIADO con o sin delivery; en pantalla son dos pasos distintos:
- * "Sin asignar" y "Asignado". Ver `estadoVisible`.
+ * Lo que ve el usuario. La API guarda INICIADO con o sin delivery, o retenido; en pantalla son pasos distintos:
+ * "En revisión" (CU-33), "Sin asignar" y "Asignado". CANCELADO también se separa: "No recibido" es cuando el
+ * delivery hizo el viaje (CU-34). Ver `estadoVisible`.
  */
-export const ESTADOS_VISIBLES = ['SIN_ASIGNAR', 'ASIGNADO', 'TOMADO', 'ENTREGADO', 'CANCELADO'] as const
+export const ESTADOS_VISIBLES = ['EN_REVISION', 'SIN_ASIGNAR', 'ASIGNADO', 'TOMADO', 'ENTREGADO', 'NO_RECIBIDO', 'CANCELADO'] as const
 export type EstadoVisible = (typeof ESTADOS_VISIBLES)[number]
 
 /** Etiquetas visibles de cada estado: cambiar aquí si el negocio prefiere otros nombres. */
 export const estadoLabels: Record<EstadoVisible, string> = {
+  EN_REVISION: 'En revisión',
   SIN_ASIGNAR: 'Sin asignar',
   ASIGNADO: 'Asignado',
   TOMADO: 'Tomado',
   ENTREGADO: 'Entregado',
+  NO_RECIBIDO: 'No recibido',
   CANCELADO: 'Cancelado',
 }
 
+/** Lo que decide el estado que se muestra. */
+type ConEstado = Pick<Pedido, 'estado' | 'repartidorId' | 'enRevision' | 'noRecibidoAt'>
+
 /** Única regla para pasar del estado de la API al que se muestra. */
-export function estadoVisible({ estado, repartidorId }: Pick<Pedido, 'estado' | 'repartidorId'>): EstadoVisible {
+export function estadoVisible({ estado, repartidorId, enRevision, noRecibidoAt }: ConEstado): EstadoVisible {
+  if (estado === 'CANCELADO' && noRecibidoAt) return 'NO_RECIBIDO'
   if (estado !== 'INICIADO') return estado
+  if (enRevision) return 'EN_REVISION'
   return repartidorId ? 'ASIGNADO' : 'SIN_ASIGNAR'
 }
 
 /** Nombre del estado del pedido tal como se muestra en toda la app. */
-export const etiquetaEstado = (pedido: Pick<Pedido, 'estado' | 'repartidorId'>) => estadoLabels[estadoVisible(pedido)]
+export const etiquetaEstado = (pedido: ConEstado) => estadoLabels[estadoVisible(pedido)]
 
 export interface Coordenadas {
   latitud: number
@@ -47,7 +55,7 @@ export interface Producto {
   varianteId?: string
   /** Proveedor de la línea del catálogo general; no llega al delivery. */
   proveedorId?: string | null
-  /** Solo ADMIN: lo que le costó a la empresa, fijado al momento de la venta. */
+  /** Solo ADMIN: lo que le costó a la empresa (o al proveedor, si lo dijo), fijado al momento de la venta. */
   costoCompraUnitario?: number
 }
 
@@ -89,10 +97,17 @@ export interface CambioPedido {
   estadoAnterior?: Estado
   estadoNuevo?: Estado
   motivo?: string
+  /** CU-34: si antes y después del cambio figuraba como no recibido. Solo vienen cuando alguno lo es. */
+  noRecibidoAnterior?: boolean
+  noRecibidoNuevo?: boolean
+  /** El motivo que tenía la cancelación, si solo cambió lo del viaje. */
+  motivoAnterior?: string
   entregadoAtAnterior?: string
   rendicionDeshecha?: CierreDeshecho
   liquidacionDeshecha?: CierreDeshecho
   pagoDeliveryDeshecho?: CierreDeshecho
+  /** CU-32: los pagos a proveedores que el cambio deshizo. */
+  pagosProveedorDeshechos?: Array<CierreDeshecho & { proveedorId: string }>
 }
 
 /** Quién dejó el pedido asignado mientras sigue INICIADO (CU-12/13). */
@@ -113,6 +128,17 @@ export function fechaAsignacion({ repartidorId, historialAsignaciones = [] }: Pi
   if (!repartidorId) return undefined
   const anterior = historialAsignaciones.findLastIndex((asignacion) => asignacion.repartidorId !== repartidorId)
   return historialAsignaciones[anterior + 1]?.at
+}
+
+/** CU-32: lo que le corresponde a un proveedor por sus productos en el pedido, y si ya se le pagó. */
+export interface ParteProveedor {
+  proveedorId: string
+  /** Σ cantidad × costoUnitario de sus líneas. */
+  monto: number
+  /** Lo que le cobra la empresa por el pedido, aparte de lo que paga el vendedor. */
+  fulfillment: number
+  liquidadoAt?: string | null
+  liquidadoPor?: string | null
 }
 
 export interface Pedido {
@@ -152,13 +178,17 @@ export interface Pedido {
   totalCostoCatalogo?: number
   /** CU-31: lo que la empresa le cobra al vendedor por el pedido, fijado al crearlo. Ausente en los anteriores (no pagan) y para el delivery. */
   costoFulfillment?: number
-  /** Solo ADMIN: Σ cantidad × (costoUnitario − costoCompraUnitario) del catálogo general; null sin precio de compra. Puede ser negativa. */
+  /** Solo ADMIN: Σ cantidad × (costoUnitario − costoCompraUnitario) de los productos propios de la empresa; null sin precio de compra. Puede ser negativa. */
   gananciaEmpresa?: number | null
+  /** CU-32, solo ADMIN: una parte por cada proveedor con productos en el pedido. Vacío o ausente si no hay. */
+  proveedores?: ParteProveedor[]
   /** El cliente le pagó todo al vendedor (CU-11): el delivery no cobra. */
   pagoDirectoVendedor?: boolean
   /** Pago mixto: lo que el cliente le transfirió al vendedor; el delivery cobra el resto (montoTotal). */
   montoTransferencia?: number
   estado: Estado
+  /** CU-33: INICIADO, pero retenido sin delivery porque el cliente ya pidió el producto a otro vendedor. Decide un admin. */
+  enRevision?: boolean
   observaciones: string
   tomadoAt: string | null
   entregadoAt: string | null
@@ -168,9 +198,16 @@ export interface Pedido {
   /** Quién canceló (id y nombre); null o ausente en los cancelados viejos. */
   canceladoPor?: string | null
   canceladoPorNombre?: string
+  /**
+   * CU-34, solo en CANCELADO: el delivery fue hasta el cliente y no se lo recibieron. El vendedor debe el envío
+   * (costoDelivery) y nada más; al tercerizado se le paga el viaje.
+   */
+  noRecibidoAt?: string | null
   /** Cuándo el delivery rindió lo que cobró (CU-18); null mientras está pendiente. */
   rendidoAt?: string | null
   rendidoPor?: string | null
+  /** Cuándo se registró la rendición (`rendidoAt` puede ser un día anterior): desde ahí cuenta en el saldo. No viene en las viejas. */
+  rendicionRegistradaAt?: string | null
   /**
    * CU-28, solo ADMIN. Se fijan al entregar: si lo llevó un tercerizado y cuánto se le paga por el envío
    * (null: la zona no tenía tarifa). `pagoDeliveryAt` es cuándo se le pagó; null mientras está pendiente.
@@ -215,12 +252,14 @@ export type UpdatePedidoPayload = Partial<Omit<CreatePedidoPayload, 'vendedorId'
 
 /** Filtros de listado. `desde`/`hasta` son fechas calendario (YYYY-MM-DD) inclusivas. */
 export interface PedidoFiltros {
-  /** SIN_ASIGNAR y ASIGNADO se traducen a INICIADO + sinAsignar al llamar a la API (`toListQuery`). */
+  /** NO_RECIBIDO se traduce a CANCELADO + noRecibido; CANCELADO solo los trae todos. EN_REVISION, SIN_ASIGNAR y ASIGNADO se traducen a INICIADO + enRevision o sinAsignar al llamar a la API (`toListQuery`). */
   estado?: Estado | EstadoVisible
   numero?: number
   zonaId?: string
   /** Solo en curso: INICIADO (asignado o no) o TOMADO. */
   activos?: boolean
+  /** CU-34: solo los no recibidos (true) o el resto (false). */
+  noRecibido?: boolean
   /** Solo los que no tienen delivery; la API lo ignora si viene repartidorId. */
   sinAsignar?: boolean
   desde?: string
@@ -229,10 +268,12 @@ export interface PedidoFiltros {
   repartidorId?: string
   /** Solo ADMIN (CU-18): entregados ya rendidos (true) o pendientes de rendir (false). */
   rendido?: boolean
-  /** Solo ADMIN (CU-28): entregados por tercerizados con su envío ya pagado (true) o sin pagar (false). */
+  /** Solo ADMIN (CU-28): viajes de tercerizados con su envío ya pagado (true) o sin pagar (false). */
   envioPagado?: boolean
-  /** CU-23: entregados con el saldo ya liquidado al vendedor (true) o pendiente (false). */
+  /** CU-23: entregados y no recibidos con el saldo ya liquidado al vendedor (true) o pendiente (false). */
   liquidado?: boolean
+  /** CU-23: entregados que entran en el saldo del vendedor recién cuando el delivery rinda. `liquidado` no los trae. */
+  saldoPorRendir?: true
   pagina?: number
   limite?: number
 }

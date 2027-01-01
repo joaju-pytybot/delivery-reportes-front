@@ -16,9 +16,9 @@ export function MotivoCancelacion({ pedido, compacto, className }: { pedido: Ped
   }
   return (
     <div className={cn('space-y-0.5 rounded-xl bg-apagado-50 px-3 py-2 text-sm', className)}>
-      <p className="font-semibold text-apagado">Motivo de la cancelación</p>
+      <p className="font-semibold text-apagado">{pedido.noRecibidoAt ? 'Por qué no se recibió' : 'Motivo de la cancelación'}</p>
       <p className={cn('whitespace-pre-line text-tinta', !conMotivo && 'italic text-gris')}>{textoMotivo(pedido)}</p>
-      {autor && <p className="text-xs text-gris">Canceló: {autor}</p>}
+      {autor && <p className="text-xs text-gris">{pedido.noRecibidoAt ? 'Lo marcó' : 'Canceló'}: {autor}</p>}
     </div>
   )
 }

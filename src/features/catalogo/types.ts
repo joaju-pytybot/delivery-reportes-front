@@ -1,6 +1,6 @@
 /**
- * Catálogo general (CU-19/20/21): productos de la empresa que cualquier vendedor puede vender. Los
- * carga el admin y son los únicos que puede llevar un pedido.
+ * Catálogo general (CU-19/20/21): productos que cualquier vendedor puede vender. Los cargan el
+ * admin o un proveedor (CU-32) y son los únicos que puede llevar un pedido.
  */
 
 /** Variante con stock propio (talla, color…). Un producto sin variantes tiene una sola: "Único". */
@@ -25,14 +25,16 @@ export interface FotoProducto {
 
 export interface ProductoGeneral {
   _id: string
-  /** null = la empresa (por ahora siempre). */
+  /** Quién lo cargó (CU-32); null = la empresa. */
   proveedorId: string | null
+  /** null = la empresa. No viene en APIs anteriores. */
+  proveedorNombre?: string | null
   nombre: string
   descripcion: string
-  /** Lo que le cuesta a la empresa. Solo llega al ADMIN; null en productos cargados antes de existir. */
+  /** Lo que le cuesta a quien lo cargó. Solo llega al ADMIN y al proveedor dueño; null si el proveedor no lo dijo o en productos cargados antes de existir. */
   precioCompra?: number | null
-  /** Lo que paga el vendedor por unidad (su costo). */
-  precioProveedor: number
+  /** Lo que paga el vendedor por unidad (su costo). null en alguno viejo: no está a la venta hasta que se lo cargue. */
+  precioProveedor: number | null
   /** Precio de venta sugerido al cliente; solo referencia. null en productos viejos. */
   precioSugerido: number | null
   /** El vendedor recibe solo las activas; el admin, todas. */
@@ -41,6 +43,8 @@ export interface ProductoGeneral {
   fotos: FotoProducto[]
   /** false = archivado: el vendedor no lo ve. */
   activo: boolean
+  /** De un proveedor: lo archivó un admin, así que él no lo puede reactivar. Solo llega al ADMIN y al dueño. */
+  archivadoPorAdmin?: boolean
   /** Suma del stock de las variantes activas. */
   stockTotal: number
   createdAt: string
@@ -51,7 +55,8 @@ export interface ProductoGeneral {
 export interface CrearProductoGeneral {
   nombre: string
   descripcion?: string
-  precioCompra: number
+  /** Obligatorio en los de la empresa; el proveedor lo puede omitir. */
+  precioCompra?: number
   precioProveedor: number
   precioSugerido: number
   variantes?: Array<{ nombre: string; stock: number }>
@@ -59,14 +64,18 @@ export interface CrearProductoGeneral {
 }
 
 /** Body de PATCH /catalogo/:id: variantes y stock tienen sus propios endpoints. */
-export type EditarProductoGeneral = Partial<Pick<ProductoGeneral, 'nombre' | 'descripcion' | 'precioProveedor' | 'activo'>> & {
-  precioCompra?: number
+export type EditarProductoGeneral = Partial<Pick<ProductoGeneral, 'nombre' | 'descripcion' | 'activo'>> & {
+  precioProveedor?: number
+  /** null lo borra: solo en los de un proveedor. */
+  precioCompra?: number | null
   precioSugerido?: number
 }
 
 export interface CatalogoFiltros {
   q?: string
-  /** Solo tiene efecto para el ADMIN. */
+  /** Id de quien lo cargó, o 'empresa'. */
+  proveedorId?: string
+  /** Solo para el ADMIN y el PROVEEDOR (que recibe siempre los suyos): el vendedor recibe lo que está a la venta. */
   activo?: boolean
   pagina?: number
   limite?: number
@@ -78,10 +87,10 @@ export const MAX_VARIANTES = 100
 export const MAX_STOCK = 1_000_000
 
 /**
- * CU-27. COMPRA suma stock e inversión; INICIAL es lo comprado antes de que existiera este registro;
+ * CU-27. COMPRA suma stock e inversión; INGRESO, solo stock: lo dejó un proveedor en consignación (CU-32); INICIAL es lo comprado antes de que existiera este registro;
  * PERDIDA saca stock pero la plata sigue invertida; CORRECCION saca unidades que nunca se compraron.
  */
-export type TipoMovimiento = 'COMPRA' | 'INICIAL' | 'PERDIDA' | 'CORRECCION'
+export type TipoMovimiento = 'COMPRA' | 'INGRESO' | 'INICIAL' | 'PERDIDA' | 'CORRECCION'
 export type MotivoBaja = Extract<TipoMovimiento, 'PERDIDA' | 'CORRECCION'>
 
 export interface Movimiento {
@@ -100,14 +109,17 @@ export interface Movimiento {
   porNombre: string
 }
 
-/** GET /catalogo/:id/rentabilidad (solo ADMIN). Los ingresos son lo que pagan los vendedores por lo entregado. */
+/** GET /catalogo/:id/rentabilidad (ADMIN o el proveedor dueño). Los ingresos son lo que pagan los vendedores por lo entregado. */
 export interface Rentabilidad {
-  inversion: number
+  /** Producto de un proveedor (CU-32): los números son de él, antes del fulfillment. No viene en APIs anteriores. */
+  consignacion?: boolean
+  /** null: producto de un proveedor que no dijo cuánto le cuesta. */
+  inversion: number | null
   unidadesCompradas: number
   unidadesPerdidas: number
   entregado: { unidades: number; ingresos: number; ganancia: number; unidadesSinCosto: number }
   enCurso: { unidades: number; ingresos: number }
-  /** Ingresos − inversión: negativo es lo que falta recuperar. null hasta cargar la inversión inicial. */
+  /** Ingresos − inversión: negativo es lo que falta recuperar. null sin inversión que comparar. */
   resultado: number | null
   /** Con compras, el precio de compra sale de ellas y no se edita a mano. */
   conCompras: boolean
@@ -118,7 +130,8 @@ export interface Rentabilidad {
 
 export interface CompraInput {
   unidades: number
-  costoUnitario: number
+  /** Los productos de un proveedor no lo llevan: su stock no es una compra. */
+  costoUnitario?: number
   fecha?: string
   nota?: string
 }

@@ -102,7 +102,8 @@ src/
   features/
     auth/         sesión (localStorage + logout al vencer el JWT), login, registro, guards
     pedidos/      tipos, API + hooks de Query, formulario, listado, detalle, acciones, asignación
-    catalogo/     catálogo de la empresa (y selector del formulario de pedido)
+    catalogo/     catálogo de la empresa y de los proveedores (y selector del formulario de pedido)
+    proveedores/  ventas y saldo de cada proveedor (los ve él y el admin)
     entregas/     vista mobile-first del delivery
     reportes/     descarga del reporte mensual (PDF o Excel)
     estadisticas/ pedidos y entregados por día, semana o mes (admin, y el vendedor los suyos)
@@ -121,9 +122,22 @@ src/
   editen antes de que alguien los tome: ahí pasan a sumarlo (`envioAparte`, ver `cobraEnvioAparte` en `features/pedidos/cobro.ts`).
 - **Delivery tercerizado (CU-28):** el admin lo tilda en Deliverys y carga su tarifa por zona. Rinde todo lo que cobró y se le
   paga aparte (`pagoDelivery`, fijado al entregar). El precio de la zona no cambia y solo el admin ve estos datos.
+- **Detalle de un delivery:** Usuarios → Ver detalle. La API no tiene un resumen propio: los números son el `total` de `GET /pedidos` por estado.
 - **Fulfillment (CU-31):** la empresa le cobra al vendedor un monto por pedido, que el admin cambia en el detalle del vendedor. Queda
   fijado en el pedido al crearlo (`costoFulfillment`; ausente en los viejos = no paga) y se descuenta de su ganancia y su saldo, no de "a rendir".
-- **Pago directo al vendedor:** el delivery no cobra (`montoTotal = 0`) y a rendir = −delivery.
+- **Saldo y rendición (CU-23):** lo entregado desde el 01/01/2027 entra en el saldo del vendedor cuando el delivery rinde lo que cobró; mientras tanto se
+  muestra aparte (`porRendir`) y no se puede pagar. La regla la aplica la API: `esperaRendicion` en `features/saldos/saldo.ts` solo la explica en pantalla.
+- **Proveedores (CU-32):** es un rol propio (`PROVEEDOR`) que se elige al registrarse; el admin aprueba la cuenta, no cada producto. Usa las mismas pantallas
+  del catálogo que el admin (`features/catalogo`, prop `propio`), pero solo con lo suyo: pone el precio a vendedores, carga el stock y, si quiere, su costo, que solo ven él y
+  el admin. Lo que archiva un admin solo lo reactiva un admin (`archivadoPorAdmin`). `proveedorId: null` es la empresa, que sigue teniendo productos propios con margen.
+  Por cada pedido con productos suyos se le debe lo que valen menos **un** fulfillment (aparte del que paga el vendedor), sin importar las unidades; entra a su saldo
+  con la misma regla que el del vendedor. `features/proveedores` muestra sus ventas y su saldo, al proveedor y al admin; nunca le llegan datos del cliente ni del vendedor.
+- **Posibles duplicados (CU-33):** `/admin/pedidos/duplicados`, a la que se llega por el aviso de Pedidos. Muestra juntos los pedidos sin entregar del
+  mismo teléfono y producto; el admin se queda con uno (los otros se cancelan) o los marca como compras distintas.
+  Si el cliente ya pidió el producto a otro vendedor, el pedido que carga un vendedor queda "En revisión" (`enRevision`), sin
+  delivery, hasta que un admin decide; el formulario solo le avisa al admin, porque lo que él carga no se retiene. Es un estado visible más: usar `estadoVisible`, no `estado === 'INICIADO'`.
+- **Forma de cobro:** solo se ofrece contraentrega. La transferencia al vendedor y el pago mixto siguen apareciendo en los pedidos que ya los tenían.
+- **Pago directo al vendedor (pedidos viejos):** el delivery no cobra (`montoTotal = 0`) y a rendir = −delivery.
 - **Costos:** el delivery nunca los recibe; el vendedor y el admin ven costo y ganancia.
 - **Boleta de depósito (CU-17):** la foto se comprime a JPEG en el navegador y se sube directo a
   Cloudflare R2 con una URL firmada (`features/pedidos/boleta.ts`); la API solo firma y confirma.

@@ -3,20 +3,21 @@ import { Link, useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/Button'
 import { Badge, Card, CardSection, EmptyState, ErrorState, PageHeader } from '@/components/ui/Card'
 import { cn } from '@/components/ui/cn'
-import { ConfirmDialog, Dialog } from '@/components/ui/Dialog'
-import { Field, Input } from '@/components/ui/Field'
+import { ConfirmDialog } from '@/components/ui/Dialog'
 import { Icon } from '@/components/ui/Icon'
 import { Pagination } from '@/components/ui/Pagination'
 import { PageLoader } from '@/components/ui/Spinner'
 import { Tabs } from '@/components/ui/Tabs'
 import { useToast } from '@/components/ui/useToast'
+import { EstadoBadge } from '@/features/pedidos/components/EstadoBadge'
 import { codigoPedido } from '@/features/pedidos/numero'
 import type { Pedido } from '@/features/pedidos/types'
 import { useUsuariosPorRol } from '@/features/usuarios/api'
 import { getErrorMessage } from '@/lib/api/client'
-import { formatFecha, formatFechaHora, formatGs, toISODate } from '@/lib/format'
-import { useLiquidacion, usePedidosSaldo, useSaldos, type LiquidacionBody, type SaldoVendedor } from './api'
-import { agruparPorPago, despuesDelCorte, plural, saldoPedido, sentidoSaldo, type Pago } from './saldo'
+import { formatFecha, formatFechaHora, formatGs } from '@/lib/format'
+import { useLiquidacion, usePedidosPorRendir, usePedidosSaldo, useSaldos, type SaldoVendedor } from './api'
+import { LiquidarDialog } from './LiquidarDialog'
+import { agruparPorPago, despuesDelCorte, pedidosDelSaldo, plural, saldoPedido, sentidoSaldo, type Pago } from './saldo'
 import { SaldoMonto } from './SaldoMonto'
 
 type Tab = 'pendiente' | 'liquidado'
@@ -60,8 +61,8 @@ export function SaldoVendedorPage({ vendedorId, quien, volver }: Props) {
         title={esAdmin ? `Saldo de ${nombre ?? 'vendedor'}` : 'Mi saldo'}
         description={
           esAdmin
-            ? 'Pedidos entregados de este vendedor con productos del catálogo. Marcá el saldo como pagado cuando se lo pagues (o te pague) fuera del sistema.'
-            : 'Lo que la empresa te debe (o vos le debés) por tus pedidos entregados con productos del catálogo: lo que hay que rendir menos esos productos y el fulfillment.'
+            ? 'Pedidos entregados y rendidos de este vendedor con productos del catálogo, y los envíos de los no recibidos. Marcá el saldo como pagado cuando se lo pagues (o te pague) fuera del sistema.'
+            : 'Lo que la empresa te debe (o vos le debés) por tus pedidos entregados con productos del catálogo: lo que rindió el delivery menos esos productos y el fulfillment. Si el cliente no recibió el pedido, debés solo el envío.'
         }
       />
       <div className="mb-5">
@@ -93,7 +94,7 @@ export function SaldoVendedorPage({ vendedorId, quien, volver }: Props) {
             {pedidos.data.total === 0 ? (
               <EmptyState
                 title={liquidado ? 'Todavía no hay pagos registrados' : 'No hay pedidos pendientes'}
-                description={liquidado ? 'Cuando se marque un saldo como pagado, aparece acá.' : 'Los pedidos entregados con productos del catálogo aparecen acá hasta que se liquida su saldo.'}
+                description={liquidado ? 'Cuando se marque un saldo como pagado, aparece acá.' : 'Los pedidos con productos del catálogo aparecen acá cuando el delivery rinde lo que cobró, y los no recibidos, hasta que se liquida su saldo.'}
               />
             ) : liquidado ? (
               <Pagos pagos={agruparPorPago(pedidos.data.datos)} quien={quien} />
@@ -101,6 +102,7 @@ export function SaldoVendedorPage({ vendedorId, quien, volver }: Props) {
               <Pendientes pedidos={pedidos.data.datos} hasta={saldos.data.hasta} quien={quien} />
             )}
             <Pagination pagina={pedidos.data.pagina} limite={pedidos.data.limite} total={pedidos.data.total} onChange={(value) => cambiar({ pagina: value })} />
+            {!liquidado && fila?.porRendir && fila.porRendir.pedidos > 0 && <PorRendir vendedorId={vendedorId} porRendir={fila.porRendir} quien={quien} />}
           </div>
         </div>
       )}
@@ -110,6 +112,7 @@ export function SaldoVendedorPage({ vendedorId, quien, volver }: Props) {
 
 function ResumenSaldo({ fila, hasta, quien, nombre, vendedorId }: { fila?: SaldoVendedor; hasta?: string; quien: Quien; nombre?: string; vendedorId: string }) {
   const [pagando, setPagando] = useState(false)
+  const liquidacion = useLiquidacion()
   const saldo = fila?.saldo ?? 0
   const pendiente = hasta !== undefined
   return (
@@ -118,32 +121,40 @@ function ResumenSaldo({ fila, hasta, quien, nombre, vendedorId }: { fila?: Saldo
         <p className="text-xs font-semibold text-gris">{pendiente ? sentidoSaldo(saldo, quien) : quien === 'admin' ? 'Total liquidado' : 'Total ya pagado'}</p>
         <SaldoMonto saldo={saldo} className="block text-3xl" />
         {pendiente ? (
-          <p className="mt-1 text-xs text-gris">Entregados hasta el {formatFechaHora(hasta)}.</p>
+          <p className="mt-1 text-xs text-gris">Hasta el {formatFechaHora(hasta)}.</p>
         ) : (
           saldo !== 0 && <p className="mt-1 text-xs text-gris">{saldo > 0 ? `A favor ${quien === 'admin' ? 'del vendedor' : 'tuyo'}` : 'A favor de la empresa'}</p>
         )}
       </div>
       <dl className="tabular space-y-2 border-t border-linea px-5 py-4 text-sm">
-        <Fila label="Pedidos entregados" valor={String(fila?.pedidos ?? 0)} />
+        <Fila label="Pedidos entregados" valor={String((fila?.pedidos ?? 0) - (fila?.noRecibidos ?? 0))} />
+        {fila?.noRecibidos ? <Fila label="Pedidos no recibidos" valor={String(fila.noRecibidos)} /> : null}
         <Fila label="Cobrado por el delivery" valor={formatGs(fila?.cobrado ?? 0)} />
         <Fila label="Delivery" valor={`− ${formatGs(fila?.delivery ?? 0)}`} />
         <Fila label="A rendir" valor={formatGs(fila?.montoARendir ?? 0)} fuerte />
         <Fila label="Productos del catálogo" valor={fila?.costoCatalogo ? `− ${formatGs(fila.costoCatalogo)}` : '—'} />
         <Fila label="Fulfillment" valor={fila?.fulfillment ? `− ${formatGs(fila.fulfillment)}` : '—'} />
       </dl>
+      {pendiente && fila?.porRendir && fila.porRendir.pedidos > 0 && (
+        <div className="tabular border-t border-linea px-5 py-4 text-sm">
+          <Fila label="Espera la rendición" valor={`${fila.porRendir.saldo < 0 ? '− ' : ''}${formatGs(Math.abs(fila.porRendir.saldo))}`} />
+          <p className="mt-1 text-xs text-gris">{plural(fila.porRendir.pedidos, 'pedido entregado', 'pedidos entregados')}. Todavía no está en el saldo.</p>
+        </div>
+      )}
       {quien === 'admin' && pendiente && fila && fila.pedidos > 0 && (
         <div className="border-t border-linea px-5 py-4">
           <Button block onClick={() => setPagando(true)}>
             <Icon name="check" className="size-4" /> Marcar como pagado
           </Button>
-          <p className="mt-2 text-xs text-gris">Lo entregado después del corte queda pendiente para el próximo pago.</p>
+          <p className="mt-2 text-xs text-gris">Lo entregado o rendido después del corte queda pendiente para el próximo pago.</p>
         </div>
       )}
       {pagando && fila && hasta && (
         <LiquidarDialog
           titulo={`¿Saldaste las cuentas con ${nombre ?? fila.nombre}?`}
-          descripcion={`${saldo === 0 ? 'Saldo en cero' : `${sentidoSaldo(saldo, 'admin')} ${formatGs(Math.abs(saldo))}`} por ${plural(fila.pedidos, 'pedido entregado', 'pedidos entregados')} hasta el ${formatFechaHora(hasta)}. Se marcan como pagados.`}
+          descripcion={`${saldo === 0 ? 'Saldo en cero' : `${sentidoSaldo(saldo, 'admin')} ${formatGs(Math.abs(saldo))}`} por ${pedidosDelSaldo(fila)} hasta el ${formatFechaHora(hasta)}. Se marcan como pagados.`}
           body={{ vendedorId, hasta, liquidado: true }}
+          liquidacion={liquidacion}
           onClose={() => setPagando(false)}
         />
       )}
@@ -160,53 +171,10 @@ function Fila({ label, valor, fuerte }: { label: string; valor: string; fuerte?:
   )
 }
 
-/** Confirma el pago con la fecha en que se hizo (por defecto hoy, y entonces la pone el servidor). */
-function LiquidarDialog({ titulo, descripcion, body, onClose }: { titulo: string; descripcion: string; body: LiquidacionBody; onClose: () => void }) {
-  const toast = useToast()
-  const liquidacion = useLiquidacion()
-  const hoy = toISODate()
-  const [fecha, setFecha] = useState(hoy)
-  const fechaInvalida = !fecha || fecha > hoy
-  return (
-    <Dialog
-      open
-      title={titulo}
-      description={descripcion}
-      onClose={() => !liquidacion.isPending && onClose()}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={liquidacion.isPending}>
-            Volver
-          </Button>
-          <Button
-            loading={liquidacion.isPending}
-            disabled={fechaInvalida}
-            onClick={() =>
-              liquidacion.mutate(fecha === hoy ? body : { ...body, fecha }, {
-                onSuccess: ({ actualizados }) =>
-                  actualizados > 0
-                    ? toast.success(`${plural(actualizados, 'pedido marcado', 'pedidos marcados')} como pagado.`)
-                    : toast.info('No había pedidos para marcar: ya estaban pagados.'),
-                onError: (error) => toast.error(getErrorMessage(error)),
-                onSettled: onClose,
-              })
-            }
-          >
-            Marcar como pagado
-          </Button>
-        </>
-      }
-    >
-      <Field label="Fecha del pago" error={fecha > hoy ? 'No puede ser una fecha futura' : !fecha ? 'Elegí una fecha' : undefined} className="max-w-56">
-        {(a11y) => <Input {...a11y} type="date" max={hoy} value={fecha} onChange={(event) => setFecha(event.target.value)} />}
-      </Field>
-    </Dialog>
-  )
-}
-
 function Pendientes({ pedidos, hasta, quien }: { pedidos: Pedido[]; hasta: string; quien: Quien }) {
   const [seleccion, setSeleccion] = useState<Set<string>>(() => new Set())
   const [pagando, setPagando] = useState(false)
+  const liquidacion = useLiquidacion()
   const elegidos = pedidos.filter((pedido) => seleccion.has(pedido._id))
   const saldoElegidos = elegidos.reduce((total, pedido) => total + saldoPedido(pedido), 0)
 
@@ -256,11 +224,40 @@ function Pendientes({ pedidos, hasta, quien }: { pedidos: Pedido[]; hasta: strin
           titulo={`¿Marcar ${plural(elegidos.length, 'pedido', 'pedidos')} como pagado${elegidos.length === 1 ? '' : 's'}?`}
           descripcion={`${saldoElegidos === 0 ? 'Saldo en cero' : `${sentidoSaldo(saldoElegidos, 'admin')} ${formatGs(Math.abs(saldoElegidos))}`} por ${elegidos.map((pedido) => codigoPedido(pedido)).join(', ')}.`}
           body={{ ids: elegidos.map((pedido) => pedido._id), liquidado: true }}
+          liquidacion={liquidacion}
           onClose={() => {
             setPagando(false)
             setSeleccion(new Set())
           }}
         />
+      )}
+    </CardSection>
+  )
+}
+
+/** Entregados que todavía no están en el saldo: falta que el delivery rinda lo que cobró. No se pueden pagar. */
+function PorRendir({ vendedorId, porRendir, quien }: { vendedorId: string; porRendir: { pedidos: number }; quien: Quien }) {
+  const pedidos = usePedidosPorRendir(vendedorId)
+  return (
+    <CardSection title="Esperan la rendición" className="mt-5">
+      <p className="mb-3 text-xs text-gris">
+        Ya se entregaron, pero el delivery todavía no rindió lo que cobró. {quien === 'admin' ? 'Entran en el saldo cuando se marcan como rendidos.' : 'Entran en tu saldo cuando lo rinda.'}
+      </p>
+      {pedidos.isPending ? (
+        <PageLoader />
+      ) : pedidos.isError ? (
+        <ErrorState message={getErrorMessage(pedidos.error)} onRetry={() => pedidos.refetch()} />
+      ) : (
+        <>
+          <ul className="-my-3 divide-y divide-linea">
+            {pedidos.data.datos.map((pedido) => (
+              <PedidoSaldoFila key={pedido._id} pedido={pedido} quien={quien} />
+            ))}
+          </ul>
+          {porRendir.pedidos > pedidos.data.datos.length && (
+            <p className="mt-4 text-xs text-gris">Se muestran los {pedidos.data.datos.length} más nuevos de {porRendir.pedidos}.</p>
+          )}
+        </>
       )}
     </CardSection>
   )
@@ -356,12 +353,19 @@ function PedidoSaldoFila({
             {codigoPedido(pedido)}
           </Link>
           <span className="min-w-0 truncate">{pedido.nombreCliente}</span>
+          {pedido.noRecibidoAt && <EstadoBadge pedido={pedido} />}
           {despues && <Badge className="bg-naranja-50 text-naranja-700">Después del corte</Badge>}
         </p>
         <p className="tabular text-xs text-gris">
-          Entregado {formatFecha(pedido.entregadoAt)} · a rendir {formatGs(pedido.montoARendir)}
-          {pedido.totalCostoCatalogo ? ` · catálogo − ${formatGs(pedido.totalCostoCatalogo)}` : ''}
-          {pedido.costoFulfillment ? ` · fulfillment − ${formatGs(pedido.costoFulfillment)}` : ''}
+          {pedido.noRecibidoAt ? (
+            `Registrado ${formatFecha(pedido.noRecibidoAt)} · envío − ${formatGs(pedido.costoDelivery)}: el delivery hizo el viaje`
+          ) : (
+            <>
+              Entregado {formatFecha(pedido.entregadoAt)} · a rendir {formatGs(pedido.montoARendir)}
+              {pedido.totalCostoCatalogo ? ` · catálogo − ${formatGs(pedido.totalCostoCatalogo)}` : ''}
+              {pedido.costoFulfillment ? ` · fulfillment − ${formatGs(pedido.costoFulfillment)}` : ''}
+            </>
+          )}
         </p>
       </div>
       <div className="shrink-0 text-right">

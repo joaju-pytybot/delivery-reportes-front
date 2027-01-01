@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { ids, makePedido, makeUsuario, paginated } from '@/test/fixtures'
@@ -74,6 +74,41 @@ describe('el admin corrige el estado de un pedido (CU-26)', () => {
     expect(screen.getByText('Se deshizo la rendición del 20/12/2026 (350.000 Gs).')).toBeInTheDocument()
   })
 
+  it('al pasarlo a Cancelado el motivo se elige de la lista, y no queda puesto si cambia a otro estado', async () => {
+    const bodies = conPedido(entregado)
+    const { user } = renderApp(`/admin/pedidos/${entregado._id}`, { usuario: makeUsuario('ADMIN') })
+
+    await user.click(await screen.findByRole('button', { name: 'Cambiar estado' }))
+    const dialog = screen.getByRole('dialog')
+    const estado = within(dialog).getByLabelText('Nuevo estado')
+    await user.selectOptions(estado, 'CANCELADO')
+    await user.selectOptions(within(dialog).getByLabelText('Motivo'), 'El cliente no responde')
+    await user.selectOptions(estado, 'TOMADO')
+    expect(within(dialog).getByLabelText('Motivo')).toHaveValue('')
+
+    await user.selectOptions(estado, 'CANCELADO')
+    const confirmar = within(dialog).getByRole('button', { name: 'Cambiar estado' })
+    expect(confirmar).toBeDisabled()
+    await user.selectOptions(within(dialog).getByLabelText('Motivo'), 'El cliente no responde')
+    await user.click(confirmar)
+    expect(await screen.findByText('Pedido #58 ahora está cancelado.')).toBeInTheDocument()
+    expect(bodies).toEqual([{ estado: 'CANCELADO', motivo: 'El cliente no responde' }])
+  })
+
+  it('a un pedido ya cancelado le registra el viaje: pasa a No recibido (CU-34)', async () => {
+    const cancelado = makePedido({ estado: 'CANCELADO', repartidorId: delivery._id, canceladoAt: '2026-12-20T15:00:00.000Z', motivoCancelacion: 'Otro' })
+    const bodies = conPedido(cancelado)
+    const { user } = renderApp(`/admin/pedidos/${cancelado._id}`, { usuario: makeUsuario('ADMIN') })
+
+    await user.click(await screen.findByRole('button', { name: 'Cambiar estado' }))
+    const dialog = screen.getByRole('dialog')
+    await user.selectOptions(within(dialog).getByLabelText('Nuevo estado'), 'NO_RECIBIDO')
+    expect(within(dialog).getByText(/El vendedor debe solo el envío \(40\.000 Gs\)/)).toBeInTheDocument()
+    await user.selectOptions(within(dialog).getByLabelText('Motivo'), 'El cliente no quiso recibir el pedido')
+    await user.click(within(dialog).getByRole('button', { name: 'Cambiar estado' }))
+    await waitFor(() => expect(bodies).toEqual([{ estado: 'CANCELADO', viajeHecho: true, motivo: 'El cliente no quiso recibir el pedido' }]))
+  })
+
   it('corrige la fecha de un entregado: manda la fecha y no deja confirmar con la misma ni con una futura', async () => {
     const bodies = conPedido(entregado)
     const { user } = renderApp(`/admin/pedidos/${entregado._id}`, { usuario: makeUsuario('ADMIN') })
@@ -112,7 +147,7 @@ describe('el admin corrige el estado de un pedido (CU-26)', () => {
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByRole('option', { name: 'Tomado (necesita un delivery)' })).toBeDisabled()
     expect(within(dialog).getByRole('option', { name: 'Entregado (necesita un delivery)' })).toBeDisabled()
-    expect(within(dialog).getByText('Para pasarlo a Tomado o Entregado, primero asigná un delivery.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Para pasarlo a Tomado, Entregado o No recibido, primero asigná un delivery.')).toBeInTheDocument()
 
     await user.selectOptions(within(dialog).getByLabelText('Nuevo estado'), 'INICIADO')
     await user.type(within(dialog).getByLabelText('Motivo'), 'Lo canceló por error')

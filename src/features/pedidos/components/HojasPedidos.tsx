@@ -48,7 +48,7 @@ function HojaPedido({ pedido, repartidor }: { pedido: Pedido; repartidor?: Conta
 
       {pedido.estado === 'CANCELADO' && (
         <p className="mt-3 border border-black px-3 py-2 font-semibold">
-          Pedido cancelado el {formatFechaHora(pedido.canceladoAt)}
+          {pedido.noRecibidoAt ? 'El cliente no recibió el pedido. Registrado' : 'Pedido cancelado'} el {formatFechaHora(pedido.canceladoAt)}
           {pedido.motivoCancelacion ? `: ${pedido.motivoCancelacion}` : '.'}
         </p>
       )}

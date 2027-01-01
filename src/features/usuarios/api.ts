@@ -20,6 +20,8 @@ export interface UsuarioFiltros {
   rol?: Rol
   activo?: boolean
   estadoCuenta?: EstadoCuenta
+  /** Parte del nombre, sin distinguir mayúsculas (hasta 100 caracteres). */
+  q?: string
   pagina?: number
   limite?: number
 }
@@ -28,6 +30,7 @@ export type DecisionCuenta = 'aceptar' | 'rechazar'
 
 export const usuariosApi = {
   list: (filtros: UsuarioFiltros) => apiFetch<Paginated<Usuario>>('/usuarios', { query: { ...filtros } }),
+  get: (id: string) => apiFetch<Usuario>(`/usuarios/${id}`),
   create: (input: UsuarioInput) => apiFetch<Usuario>('/usuarios', { method: 'POST', body: input }),
   update: (id: string, input: Partial<UsuarioInput>) => apiFetch<Usuario>(`/usuarios/${id}`, { method: 'PATCH', body: input }),
   decidir: (id: string, decision: DecisionCuenta) => apiFetch<Usuario>(`/usuarios/${id}/${decision}`, { method: 'POST' }),
@@ -37,6 +40,7 @@ export const usuarioKeys = {
   all: ['usuarios'] as const,
   list: (filtros: UsuarioFiltros) => ['usuarios', filtros] as const,
   pendientes: ['usuarios', 'pendientes'] as const,
+  detail: (id: string) => ['usuarios', 'detalle', id] as const,
   porRol: (rol: Rol) => ['usuarios', 'por-rol', rol] as const,
 }
 
@@ -47,6 +51,11 @@ export function useUsuarios(filtros: UsuarioFiltros, enabled = true) {
     placeholderData: keepPreviousData,
     enabled,
   })
+}
+
+/** Un usuario cualquiera (solo ADMIN). El de la sesión es `useUsuario`, de auth. */
+export function useUsuarioPorId(id: string) {
+  return useQuery({ queryKey: usuarioKeys.detail(id), queryFn: () => usuariosApi.get(id) })
 }
 
 /** Cuántas cuentas esperan aprobación (solo ADMIN). Se vuelve a consultar sola para avisar sin recargar. */
@@ -95,12 +104,13 @@ export function useGuardarUsuario() {
   return useMutation({
     mutationFn: ({ id, input }: { id?: string; input: Partial<UsuarioInput> }) =>
       id ? usuariosApi.update(id, input) : usuariosApi.create(input as UsuarioInput),
-    // Los resúmenes (clave 'pedidos') muestran datos del usuario: si el delivery es tercerizado, el fulfillment del vendedor.
+    // Los resúmenes muestran datos del usuario: si el delivery es tercerizado, el fulfillment del vendedor o del proveedor.
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: usuarioKeys.all }),
         queryClient.invalidateQueries({ queryKey: ['pedidos', 'resumen-deliverys'] }),
         queryClient.invalidateQueries({ queryKey: ['pedidos', 'resumen-vendedor'] }),
+        queryClient.invalidateQueries({ queryKey: ['saldos', 'proveedores'] }),
       ]),
   })
 }

@@ -25,6 +25,9 @@ describe('envío de un tercerizado (CU-28)', () => {
     expect(puedePagarse(entregado({ pagoDelivery: 0 }))).toBe(true)
     expect(puedePagarse(entregado({ pagoDelivery: null }))).toBe(false)
     expect(esEnvioTercerizado(entregado({ tercerizado: false }))).toBe(false)
+    // CU-34: si el cliente no lo recibió, el viaje se paga igual; un cancelado común, no.
+    expect(esEnvioTercerizado(entregado({ estado: 'CANCELADO', noRecibidoAt: '2026-12-20T15:00:00.000Z' }))).toBe(true)
+    expect(esEnvioTercerizado(entregado({ estado: 'CANCELADO' }))).toBe(false)
   })
 
   it('avisa que cambiar el estado deshace el pago, y lo muestra en el historial', () => {
@@ -59,8 +62,9 @@ describe('pantalla Deliverys con tercerizados', () => {
     const { user } = renderApp('/admin/deliverys', admin)
     expect(await screen.findByText('100.000 Gs')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Ver 6 envíos sin pagar de Carlos Gómez' })).toHaveAttribute(
-      'href', `/admin/pedidos?estado=ENTREGADO&envioPagado=false&repartidorId=${delivery._id}`)
+      'href', `/admin/pedidos?envioPagado=false&repartidorId=${delivery._id}`)
     expect(screen.getByText(/1 pedido no suma/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ver desglose de los pagos a Carlos Gómez' })).toHaveAttribute('href', `/admin/deliverys/pagos?repartidorId=${delivery._id}`)
 
     await user.click(screen.getByRole('button', { name: /Marcar como pagado/ }))
     const dialog = await screen.findByRole('dialog')
@@ -99,6 +103,46 @@ describe('pantalla Deliverys con tercerizados', () => {
     expect(await screen.findByText('750.000 Gs')).toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: /Es tercerizado/ })).not.toBeInTheDocument()
     expect(screen.queryByText(/Pendiente de pagarle|No le debés/)).not.toBeInTheDocument()
+  })
+})
+
+describe('desglose de pagos a tercerizados', () => {
+  it('lista cada envío sin pagar y suma los de todas las páginas; el que no tiene tarifa solo suma en lo cobrado', async () => {
+    const otro = { ...delivery, _id: '6737a1f0c2b4e8a1d4f00077', nombre: 'Ramón Ruiz' }
+    const pedidos = [
+      entregado({ _id: '6737c000c2b4e8a1d4f00501', numero: 5, zonaNombre: 'Guarambaré', costoDelivery: 60000, pagoDelivery: 40000 }),
+      entregado({
+        _id: '6737c000c2b4e8a1d4f00502', numero: 6, zonaNombre: 'Areguá', costoDelivery: 45000, pagoDelivery: 30000, repartidorId: otro._id,
+        estado: 'CANCELADO', entregadoAt: null, noRecibidoAt: '2026-12-29T15:00:00.000Z',
+      }),
+      entregado({ _id: '6737c000c2b4e8a1d4f00503', numero: 7, zonaNombre: 'Luque', costoDelivery: 40000, pagoDelivery: null }),
+    ]
+    const vacio = { total: 0, asignados: 0, tomados: 0, zonas: [] }
+    server.use(
+      http.get(`${API}/pedidos`, ({ request }) => {
+        const params = new URL(request.url).searchParams
+        expect(params.get('envioPagado')).toBe('false')
+        // Dos páginas: el total no puede ser el de la primera.
+        return HttpResponse.json({ datos: params.get('pagina') === '1' ? pedidos.slice(0, 2) : pedidos.slice(2), total: 3, pagina: 1, limite: 2 })
+      }),
+      http.get(`${API}/pedidos/resumen-deliverys`, () =>
+        HttpResponse.json({ datos: [delivery, otro].map(({ _id, nombre }) => ({ ...vacio, repartidorId: _id, nombre, activo: true })), sinAsignar: vacio })),
+    )
+    const { user, router } = renderApp('/admin/deliverys/pagos', admin)
+
+    const total = async () => (await screen.findByRole('rowheader', { name: /^Total/ })).closest('tr')!
+    const fila = (await screen.findByRole('link', { name: '#5' })).closest('tr')!
+    expect(within(fila).getByText('60.000 Gs')).toBeInTheDocument()
+    expect(within(fila).getByText('40.000 Gs')).toBeInTheDocument()
+    expect(within(screen.getByRole('link', { name: '#6' }).closest('tr')!).getByText('No recibido')).toBeInTheDocument()
+    expect(within(screen.getByRole('link', { name: '#7' }).closest('tr')!).getByText('Sin tarifa')).toBeInTheDocument()
+    expect(await total()).toHaveTextContent('Total · 3 pedidos145.000 Gs70.000 Gs')
+    expect(screen.getByText(/1 pedido suma solo en lo cobrado/)).toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Delivery'), 'Ramón Ruiz')
+    expect(await total()).toHaveTextContent('Total · 1 pedido45.000 Gs30.000 Gs')
+    expect(screen.queryByRole('link', { name: '#5' })).not.toBeInTheDocument()
+    expect(router.state.location.search).toBe(`?repartidorId=${otro._id}`)
   })
 })
 
@@ -161,7 +205,7 @@ describe('pedidos de tercerizados', () => {
     )
     const { user } = renderApp('/admin/pedidos?estado=ENTREGADO&envioPagado=false', admin)
     expect(await screen.findAllByText('Envío sin pagar')).not.toHaveLength(0)
-    expect(screen.getAllByText('Envío pagado 21/12/2026')).not.toHaveLength(0)
+    expect(screen.getAllByText('Envío pagado 21/12/26')).not.toHaveLength(0)
     expect(screen.getAllByText('Envío sin tarifa')).not.toHaveLength(0)
     expect(query?.get('envioPagado')).toBe('false')
     expect(screen.getByLabelText('Pago a tercerizado')).toHaveValue('false')

@@ -10,7 +10,7 @@ import { useToast } from '@/components/ui/useToast'
 import { getErrorMessage } from '@/lib/api/client'
 import { formatGs, formatNumero } from '@/lib/format'
 import { useAgregarVariante, useEditarVariante, useRentabilidad } from '../api'
-import { mismoNombre, nombreVariante, stockSchema } from '../form'
+import { enConsignacion, mismoNombre, nombreVariante, stockSchema } from '../form'
 import { MAX_VARIANTES, VARIANTE_UNICA, type ProductoGeneral, type Variante } from '../types'
 import { FotoVarianteAdmin } from './FotoVariante'
 import { ComprarDialog, InversionInicialDialog, RestarDialog } from './ComprasDialogs'
@@ -18,12 +18,14 @@ import { ComprarDialog, InversionInicialDialog, RestarDialog } from './ComprasDi
 type Dialogo = { tipo: 'agregar' } | { tipo: 'renombrar'; variante: Variante } | { tipo: 'comprar' | 'restar'; variante: Variante } | { tipo: 'archivar'; variante: Variante }
 
 /**
- * CU-20 (ADMIN): variantes con su stock. El stock nunca se escribe: sube con una compra y baja con un
+ * CU-20 (ADMIN, o el proveedor en los suyos, CU-32): variantes con su stock. El stock nunca se escribe: sube con una compra y baja con un
  * motivo (CU-27), así dos cambios a la vez no se pisan ni lo dejan negativo y la inversión queda al día.
  */
 export function VariantesAdmin({ producto }: { producto: ProductoGeneral }) {
   const toast = useToast()
-  const rentabilidad = useRentabilidad(producto._id)
+  const consignacion = enConsignacion(producto)
+  // En los de un proveedor no hay inversión inicial que declarar.
+  const rentabilidad = useRentabilidad(producto._id, !consignacion)
   // Sin la inversión inicial la API no acepta movimientos: se pide antes.
   const inicialPendiente = rentabilidad.data?.inicialPendiente ?? false
   const editar = useEditarVariante(producto._id)
@@ -65,8 +67,8 @@ export function VariantesAdmin({ producto }: { producto: ProductoGeneral }) {
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <Button size="sm" variant="secondary" aria-label={`Registrar compra de ${variante.nombre}`} disabled={ocupada} onClick={() => setDialogo({ tipo: 'comprar', variante })}>
-                  <Icon name="plus" className="size-4" /> Comprar
+                <Button size="sm" variant="secondary" aria-label={`${consignacion ? 'Sumar stock' : 'Registrar compra'} de ${variante.nombre}`} disabled={ocupada} onClick={() => setDialogo({ tipo: 'comprar', variante })}>
+                  <Icon name="plus" className="size-4" /> {consignacion ? 'Sumar' : 'Comprar'}
                 </Button>
                 <Button size="sm" variant="secondary" aria-label={`Restar stock de ${variante.nombre}`} disabled={ocupada || variante.stock === 0} onClick={() => setDialogo({ tipo: 'restar', variante })}>
                   <Icon name="minus" className="size-4" /> Restar
@@ -142,8 +144,8 @@ function AgregarVarianteDialog({ producto, onClose }: { producto: ProductoGenera
   const errorDelNombre = errorNombre(producto, nombre)
   const stockParsed = stockSchema.safeParse(stock === '' ? Number.NaN : Number(stock))
   const errorDelStock = stockParsed.success ? null : stockParsed.error.issues[0].message
-  // El stock inicial es una compra más: hace falta saber cuánto costó.
-  const conStock = stockParsed.success && stockParsed.data > 0
+  // El stock inicial es una compra más: hace falta saber cuánto costó. En consignación, no.
+  const conStock = !enConsignacion(producto) && stockParsed.success && stockParsed.data > 0
   const errorDelCosto = conStock && !Number.isFinite(costo) ? 'Ingresá cuánto costó' : null
 
   function guardar() {

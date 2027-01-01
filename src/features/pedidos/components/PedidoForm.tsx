@@ -4,6 +4,7 @@ import {
   Controller,
   useFieldArray,
   useForm,
+  useFormState,
   useWatch,
   type Control,
   type FieldErrors,
@@ -24,6 +25,7 @@ import { formatGs, formatNumero } from '@/lib/format'
 import { CAMPOS_PEDIDO, calcularMontos, crearPedidoSchema, ganancia, lineaCatalogo, type PedidoFormValues } from '../form'
 import { etiquetaDelivery } from '../cobro'
 import { enlaceMapa, normalizarEntrega, UBICACION_RETIRO } from '../ubicacion'
+import { AvisoPosibleDuplicado } from './AvisosDuplicado'
 import { CatalogoPicker } from './CatalogoPicker'
 import { MetodoCobroSelector } from './MetodoCobroSelector'
 
@@ -50,6 +52,8 @@ interface PedidoFormProps {
   envioAparte?: boolean
   /** Al editar, lo que el pedido ya tiene fijado. Al crear se toma del vendedor (CU-31). */
   costoFulfillment?: number
+  /** El que se está editando; sin esto es uno nuevo. */
+  pedidoId?: string
   submitLabel: string
   onSubmit: (values: PedidoFormValues) => Promise<unknown>
   onCancel: () => void
@@ -69,7 +73,7 @@ const erroresDeCampo: Array<[RegExp, 'vendedorId' | 'repartidorId']> = [
 const buscarZona = (zonaId: string, opciones: ZonaActual[], zonaActual?: ZonaActual) =>
   zonaActual && zonaId === zonaActual.id ? zonaActual : opciones.find((opcion) => opcion.id === zonaId)
 
-export function PedidoForm({ defaultValues, zonaActual, envioAparte = true, costoFulfillment, submitLabel, onSubmit, onCancel, emptyZonas, admin, catalogoInicial }: PedidoFormProps) {
+export function PedidoForm({ defaultValues, zonaActual, envioAparte = true, costoFulfillment, pedidoId, submitLabel, onSubmit, onCancel, emptyZonas, admin, catalogoInicial }: PedidoFormProps) {
   const zonas = useZonasActivas()
   const usuario = useUsuario()
   const [formError, setFormError] = useState<string | null>(null)
@@ -192,6 +196,7 @@ export function PedidoForm({ defaultValues, zonaActual, envioAparte = true, cost
 
       <div className="space-y-3 lg:sticky lg:top-24">
         <ResumenMontos control={control} opciones={opciones} zonaActual={zonaActual} envioAparte={envioAparte} fulfillmentDe={fulfillmentDe} />
+        {usuario.rol === 'ADMIN' && <AvisoPosibleDuplicado control={control} pedidoId={pedidoId} />}
         <Button type="submit" block size="lg" loading={isSubmitting}>
           {submitLabel}
         </Button>
@@ -428,7 +433,7 @@ function EntregaField({
   )
 }
 
-/** Cómo paga el cliente (CU-11): contraentrega, todo al vendedor o mixto con el monto transferido. */
+/** Cómo paga el cliente (CU-11): contraentrega, o lo que ya tenía guardado el pedido que se edita. */
 function CobroField({
   control,
   costoDelivery,
@@ -441,6 +446,7 @@ function CobroField({
   errorMonto?: string
 }) {
   const [productos, zonaId] = useWatch({ control, name: ['productos', 'zonaId'] })
+  const { defaultValues } = useFormState({ control })
   const { montoTotal: total } = calcularMontos(productos ?? [], costoDelivery(zonaId) ?? 0, 'CONTRAENTREGA', Number.NaN, envioAparte)
   return (
     <Controller
@@ -456,6 +462,7 @@ function CobroField({
               total={total}
               value={metodo.value}
               onChange={metodo.onChange}
+              metodoGuardado={defaultValues?.metodoCobro}
               transferencia={monto.value}
               onTransferenciaChange={monto.onChange}
               errorMonto={errorMonto}
